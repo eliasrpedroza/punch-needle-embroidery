@@ -1,0 +1,3 @@
+<launch>
+  <!-- TODO: include the robot's MoveIt demo launch and start pick_node -->
+</launch>
