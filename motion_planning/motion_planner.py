@@ -4,11 +4,12 @@ from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rcl_interfaces.srv import GetParameters
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
-from moveit_msgs.msg import Constraints, JointConstraint, OrientationConstraint, PositionConstraint, RobotState, RobotTrajectory, MotionPlanRequest, PlanningOptions, MoveItErrorCodes
+from moveit_msgs.msg import Constraints, JointConstraint, OrientationConstraint, PositionConstraint, RobotState, RobotTrajectory, MotionPlanRequest, PlanningOptions, MoveItErrorCodes, BoundingVolume
 from moveit_msgs.msg import RobotState as RobotStateMsg # not THE RobotState
 from moveit_msgs.srv import GetCartesianPath
-
-
+from geometry_msgs.msg import Point, Pose, Quaternion
+from std_msgs.msg import Header
+from shape_msgs.msg import SolidPrimitive
 class MotionPlanner:
     """Wrap /move_action, /compute_cartesian_path and /execute_trajectory."""
 
@@ -89,6 +90,7 @@ class MotionPlanner:
         :param traj: RobotTrajectory computed by a planning function
         :return Result of execution
         """
+        pass
 
     async def plan_joint_goal(self, 
                               joint_goal: dict[str, float], 
@@ -109,8 +111,8 @@ class MotionPlanner:
                 JointConstraint(
                     joint_name=name,
                     position=pos,
-                    tolerance_above=1e-3,
-                    tolerance_below=1e-3,
+                    tolerance_above=1e-2,
+                    tolerance_below=1e-2,
                     weight=1.0
                 )
             )
@@ -121,3 +123,69 @@ class MotionPlanner:
             max_acceleration_scaling_factor=max_acceleration_scaling_factor,
             start_state=start_state,
         )
+
+    async def plan_pose_goal(self,
+                             position: Point | None = None,
+                             orientation: Quaternion | None = None,
+                             execute: bool = False,
+                             start_state: RobotStateMsg | None = None,
+                             max_velocity_scaling_factor: float = 0.2,
+                             max_acceleration_scaling_factor: float = 0.2,
+                             ) -> MoveGroup.Result:
+        """
+        """
+        constraints = Constraints()
+
+        constraints.position_constraints = [PositionConstraint(
+            header=Header(frame_id=self.base_frame),
+            link_name='fer_hand_tcp',
+            constraint_region=BoundingVolume(
+                primitives=[SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[1e-3])],
+                primitive_poses=[Pose(position=position)]
+            ),
+            weight=1.0
+
+        )]
+        constraints.orientation_constraints = [OrientationConstraint(
+            header=Header(frame_id=self.base_frame),
+            link_name='fer_hand_tcp',
+            orientation=orientation,
+            absolute_x_axis_tolerance=1e-3,
+            absolute_y_axis_tolerance=1e-3,
+            absolute_z_axis_tolerance=1e-3,
+            weight=1.0
+        )]
+        
+        
+        return await self._plan(
+            goal_constraints=[constraints],
+            execute=execute,
+            max_velocity_scaling_factor=max_velocity_scaling_factor,
+            max_acceleration_scaling_factor=max_acceleration_scaling_factor,
+            start_state=start_state,
+        )
+
+    async def plan_named_goal(self, 
+                              name,
+                              start_state: RobotStateMsg | None = None, 
+                              execute: bool =False,
+                              max_velocity_scaling_factor: float = 0.5,
+                              max_acceleration_scaling_factor: float = 0.5
+                              ) -> MoveGroup.Result:
+        """Fetch SRDF parameters and call plan_joint_goal"""
+        # response = await self._param_client.call_async(
+        #     GetParameters.Request(names=['robot_description_semantic'])
+        # )
+        # srdf = response.values[0].string_value
+
+        # return await self.plan_joint_goal(
+        #     joint_goal=joint_goal,
+        #     execute=execute,
+        #     start_state=start_state,
+        #     max_velocity_scaling_factor=max_velocity_scaling_factor,
+        #     max_acceleration_scaling_factor=max_acceleration_scaling_factor
+        # )
+        pass
+
+    async def plan_cartesian(self):
+        pass

@@ -1,7 +1,7 @@
 """MotionPlanningInterface combining MotionPlanner, RobotState, PlanningScene."""
-from motion_planner import MotionPlanner
-from robot_state import RobotState
-from planning_scene import PlanningScene
+from motion_planning.motion_planner import MotionPlanner
+from motion_planning.robot_state import RobotState
+from motion_planning.planning_scene import PlanningScene
 
 class MotionPlanningInterface:
     def __init__(self, node, group_name='fer_manipulator', base_frame='fer_link0'):
