@@ -16,7 +16,7 @@ class PickNode(Node):
         self.mpi = MotionPlanningInterface(self, group, frame)
 
         # create pick service
-        self.pick_service = self.create_service(Empty, 'pick', self.pick_cb, 10)
+        self.pick_service = self.create_service(Empty, 'pick', self.pick_cb)
 
 
     async def pick_cb(self, request, response):

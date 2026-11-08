@@ -1,8 +1,10 @@
 <launch>
-  <!-- TODO: include the robot's MoveIt demo launch and start pick_node -->
+  <arg name="sim" default="true" description="launch moveit demo node as simulation, if false will talk to real robot arm"/>
+  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/demo.launch.py" if="$(var sim)"/>
+
   <node pkg="motion_planning" exec="pick_node">
     <param name="group_name" value="fer_manipulator"/>
     <param name="base_frame" value="fer_link0"/>
-    <param from="$(find-pkg-share motion_planning)/config/scene.yaml"/>
+    <!-- <param from="$(find-pkg-share motion_planning)/config/scene.yaml"/> -->
   </node>
 </launch>

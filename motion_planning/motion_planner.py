@@ -136,25 +136,28 @@ class MotionPlanner:
         """
         constraints = Constraints()
 
-        constraints.position_constraints = [PositionConstraint(
-            header=Header(frame_id=self.base_frame),
-            link_name='fer_hand_tcp',
-            constraint_region=BoundingVolume(
-                primitives=[SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[1e-3])],
-                primitive_poses=[Pose(position=position)]
-            ),
-            weight=1.0
+        if position is not None:
+            constraints.position_constraints = [PositionConstraint(
+                header=Header(frame_id=self.base_frame),
+                link_name='fer_hand_tcp',
+                constraint_region=BoundingVolume(
+                    primitives=[SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[1e-3])],
+                    primitive_poses=[Pose(position=position)]
+                ),
+                weight=1.0
 
-        )]
-        constraints.orientation_constraints = [OrientationConstraint(
-            header=Header(frame_id=self.base_frame),
-            link_name='fer_hand_tcp',
-            orientation=orientation,
-            absolute_x_axis_tolerance=1e-3,
-            absolute_y_axis_tolerance=1e-3,
-            absolute_z_axis_tolerance=1e-3,
-            weight=1.0
-        )]
+            )]
+
+        if orientation is not None:
+            constraints.orientation_constraints = [OrientationConstraint(
+                header=Header(frame_id=self.base_frame),
+                link_name='fer_hand_tcp',
+                orientation=orientation,
+                absolute_x_axis_tolerance=1e-3,
+                absolute_y_axis_tolerance=1e-3,
+                absolute_z_axis_tolerance=1e-3,
+                weight=1.0
+            )]
         
         
         return await self._plan(
