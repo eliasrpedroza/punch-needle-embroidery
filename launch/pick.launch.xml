@@ -1,3 +1,8 @@
 <launch>
   <!-- TODO: include the robot's MoveIt demo launch and start pick_node -->
+  <node pkg="motion_planning" exec="pick_node">
+    <param name="group_name" value="fer_manipulator"/>
+    <param name="base_frame" value="fer_link0"/>
+    <param from="$(find-pkg-share motion_planning)/config/scene.yaml"/>
+  </node>
 </launch>
