@@ -1,67 +1,78 @@
-"""RobotState: wraps MoveIt IK/FK services and current joint state."""
-from rclpy.node import Node
-from moveit_msgs.msg import RobotState as RobotStateMsg # not THE RobotState
-from moveit_msgs.srv import GetPositionFK, GetPositionIK
+"""
+RobotState: wraps MoveIt IK/FK services and current joint state.
+
+SUBSCRIBERS:
+  + _joint_states (sensor_msgs/msg/JointState) - Joint states of robot.
+
+CLIENTS:
+  + compute_ik (moveit_msgs/srv/GetPositionIK) - Compute IK of robot.
+  + comput_fk (moveit_msgs/srv/GetPositionFK) - Compute FK of robot.
+
+"""
+
 from geometry_msgs.msg import Pose
-from sensor_msgs.msg import JointState
-from tf2_ros import Buffer, TransformListener
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
-from tf2_ros import TransformException
-from rclpy.time import Time
 from moveit_msgs.msg import MoveItErrorCodes
+from moveit_msgs.msg import RobotState as RobotStateMsg  # not THE RobotState
+from moveit_msgs.srv import GetPositionFK
+from moveit_msgs.srv import GetPositionIK
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.node import Node
+from rclpy.time import Time
+from sensor_msgs.msg import JointState
+from tf2_ros import Buffer
+from tf2_ros import TransformException
+from tf2_ros import TransformListener
+
 
 class RobotState:
     """Query current joint state and compute IK and FK."""
 
-    def __init__(self, 
-                 node: Node,
-                 group_name='fer_manipulator',
-                 base_frame='fer_link0',
-                 ee_link='fer_hand_tcp'):
+    def __init__(
+        self,
+        node: Node,
+        group_name='fer_manipulator',
+        base_frame='fer_link0',
+        ee_link='fer_hand_tcp',
+    ):
 
-# Variables -----------------------------------------------------------
+        # Variables -----------------------------------------------------------
         self.node = node
         self.group_name = group_name
         self.base_frame = base_frame
         self.ee_link = ee_link
         self._joint_state = None
 
-# Subscribers ----------------------------------------------------------
+        # Subscribers ----------------------------------------------------------
         self._joint_states_sub = self.node.create_subscription(
             JointState, 'joint_states', self._jointstate_cb, 10
         )
 
-# TFs -------------------------------------------------------------------
+        # TFs -------------------------------------------------------------------
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, node)
 
-# Clients ---------------------------------------------------------------
+        # Clients ---------------------------------------------------------------
 
         self._ik_client = self.node.create_client(
-            GetPositionIK, 
-            'compute_ik',
-            callback_group=MutuallyExclusiveCallbackGroup()
+            GetPositionIK, 'compute_ik', callback_group=MutuallyExclusiveCallbackGroup()
         )
         self._fk_client = self.node.create_client(
-            GetPositionFK,
-            'compute_fk',
-            callback_group=MutuallyExclusiveCallbackGroup()
+            GetPositionFK, 'compute_fk', callback_group=MutuallyExclusiveCallbackGroup()
         )
 
-# Methods/Callbacks -------------------------------------------------------------
+    # Methods/Callbacks -------------------------------------------------------------
 
     def get_joint_state(self) -> JointState | None:
-        """
-        Get joint state, if None, returns None
-        """
+        """Get joint state, if None, returns None."""
         return self._joint_state
 
     def get_ee_pose(self) -> Pose | None:
+        """Get end effector pose from TF listener, if TransformException, returns None."""
         ee_pose = Pose()
 
         try:
             ee_frame = self._tf_buffer.lookup_transform(self.base_frame, self.ee_link, Time())
-            
+
             ee_pose.position.x = ee_frame.transform.translation.x
             ee_pose.position.y = ee_frame.transform.translation.y
             ee_pose.position.z = ee_frame.transform.translation.z
@@ -70,11 +81,11 @@ class RobotState:
         except TransformException as e:
             self.node.get_logger().warning(f'TF lookup failed: {e}')
             ee_pose = None
-            
+
         return ee_pose
 
     async def compute_ik(self, pose: Pose | None = None) -> RobotStateMsg | None:
-
+        """Compute inverse kinematics from end effector pose."""
         if pose is None:
             pose = self.get_ee_pose()
 
@@ -83,7 +94,7 @@ class RobotState:
 
         ik_request = GetPositionIK.Request()
 
-        # Begin Citation [1]
+        # Begin Citation [2]
         ik_request.ik_request.group_name = self.group_name
         ik_request.ik_request.ik_link_name = self.ee_link
         ik_request.ik_request.pose_stamped.header.frame_id = self.base_frame
@@ -101,10 +112,10 @@ class RobotState:
 
         return response.solution
 
-        # End Citation [1]
+        # End Citation [2]
 
     async def compute_fk(self, joint: JointState | None = None) -> Pose | None:
-
+        """Compute forward kinematics of robot from joint states."""
         if joint is None:
             joint = self.get_joint_state()
 
@@ -124,6 +135,7 @@ class RobotState:
             return None
 
         return response.pose_stamped[0].pose
-    
+
     def _jointstate_cb(self, msg: JointState):
+        """Retrieve joint states."""
         self._joint_state = msg

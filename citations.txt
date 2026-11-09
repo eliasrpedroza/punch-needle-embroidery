@@ -3,3 +3,6 @@
     Core of test/test_motion_planner.py: waiting until move_group, the arm
     controller and move_group's robot state are ready, the wait_for and
     run_async helpers, and the pose-reached test.
+
+[2] ChatGPT. OpenAI. Used on: 11/08/2026. Used in robot_state.py to call 
+    GetPositionIK.Request() with the correct syntax.
