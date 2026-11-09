@@ -1,8 +1,143 @@
-"""PlanningScene: adds and removes collision objects in MoveIt."""
+# [3] Code influenced by moveit2_tutorials repo
+# [4] ChatGPT reviewed this code
 
+"""PlanningScene: adds and removes collision objects in MoveIt."""
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+
+from rclpy.node import Node
+
+from geometry_msgs.msg import Pose
+from shape_msgs.msg import SolidPrimitive
+
+from moveit_msgs.msg import (
+    CollisionObject,
+    AttachedCollisionObject,
+    PlanningScene as PlanningSceneMsg,
+)
+
+from moveit_msgs.srv import ApplyPlanningScene
 
 class PlanningScene:
     """Manage collision objects and attached objects."""
 
-    def __init__(self, node, base_frame='fer_link0'):
-        pass
+    def __init__(self, node, base_frame='fer_link0', ee_frame='fer_hand_tcp'):
+
+        # Variables --------------------------------------------
+
+        self.node = node
+        self.base_frame = base_frame
+        self.ee_frame = ee_frame
+        
+        # Obstacle
+        self.node.declare_parameter('obstacle.position', [0.6, -0.2, 0.2])
+        self.node.declare_parameter('obstacle.size', [0.2, 0.2, 0.4])
+        self.obstacle_pos = self.node.get_parameter('obstacle.position').value
+        self.obstacle_size = self.node.get_parameter('obstacle.size').value
+
+        # Object
+        self.node.declare_parameter('object.position', [0.4, 0.4, 0.05])
+        self.node.declare_parameter('object.size', [0.05, 0.05, 0.1])
+        self.object_pos = self.node.get_parameter('object.position').value
+        self.object_size = self.node.get_parameter('object.size').value
+
+        # Table
+        self.node.declare_parameter('table.position', [0.0, 0.0, 0.0])
+        self.node.declare_parameter('table.size', [1.0, 0.6, 0.1])
+        self.table_pos = self.node.get_parameter('table.position').value
+        self.table_size = self.node.get_parameter('table.size').value
+
+        # Clients ---------------------------------------------
+        self.scene_client = self.node.create_client(ApplyPlanningScene, '/apply_planning_scene', callback_group=MutuallyExclusiveCallbackGroup())
+
+    def position_to_pose(self, position: list[float]) -> Pose:
+        pose = Pose()
+        pose.position.x = position[0]
+        pose.position.y = position[1]
+        pose.position.z = position[2]
+        pose.orientation.w = 1.0
+
+        return pose
+    
+    async def send_scene_request(self, scene):
+        """
+        Apply changes to scene.
+
+        Args:
+            scene (PlanningScene): desired new scene
+        """
+        scene_request = ApplyPlanningScene.Request(scene = scene)
+        response = await self.scene_client.call_async(scene_request)
+
+        return response.success
+
+    async def add_box(self, id: str, pose: Pose, size: list[float]) -> bool:
+        """Add box to MoveIt's planning scene."""
+
+        # Begin citation [3]
+        collision_object = CollisionObject()
+        collision_object.header.frame_id = self.base_frame
+        collision_object.id = id
+
+        box = SolidPrimitive()
+        box.type = SolidPrimitive.BOX
+        box.dimensions = list(size)
+
+        collision_object.primitives.append(box)
+        collision_object.primitive_poses.append(pose)
+        collision_object.operation = CollisionObject.ADD
+
+        scene = PlanningSceneMsg()
+        scene.is_diff = True
+        scene.world.collision_objects.append(collision_object)
+        # End citation [3]
+        
+        return await self.send_scene_request(scene)
+
+    async def remove_box(self, id:str) -> bool:
+        collision_object = CollisionObject()
+        collision_object.header.frame_id = self.base_frame
+        collision_object.id = id
+        collision_object.operation = CollisionObject.REMOVE
+
+        scene = PlanningSceneMsg()
+        scene.is_diff = True
+        scene.world.collision_objects.append(collision_object)
+
+        return await self.send_scene_request(scene)
+
+    async def attach_collision_object(self, id: str):
+
+        collision_object = AttachedCollisionObject(
+            object=CollisionObject(id=id, operation=CollisionObject.ADD)
+        )
+
+        collision_object.link_name = self.ee_frame
+        collision_object.touch_links = [self.ee_frame]
+
+        scene = PlanningSceneMsg()
+        scene.is_diff = True
+        scene.robot_state.is_diff = True
+        scene.robot_state.attached_collision_objects.append(collision_object)
+
+        return await self.send_scene_request(scene)
+
+    async def detach_object(self, id: str):
+        collision_object = AttachedCollisionObject(
+            object=CollisionObject(id=id, operation=CollisionObject.REMOVE)
+        )
+
+        collision_object.link_name = self.ee_frame
+
+        scene = PlanningSceneMsg()
+        scene.is_diff = True
+        scene.robot_state.is_diff = True
+        scene.robot_state.attached_collision_objects.append(collision_object)
+
+        return await self.send_scene_request(scene)
+
+    async def load_scene(self):
+        object = await self.add_box('object', self.position_to_pose(self.object_pos), self.object_size)
+        obstacle = await self.add_box('obstacle', self.position_to_pose(self.obstacle_pos), self.obstacle_size)
+        table = await self.add_box('table', self.position_to_pose(self.table_pos), self.table_size)
+
+        return object and obstacle and table
