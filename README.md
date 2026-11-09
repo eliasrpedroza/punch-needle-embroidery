@@ -20,6 +20,17 @@ ros2 service call /pick std_srvs/srv/Empty
 ```
 
 ## Launch with real franka
+On the station, start the robot drivers and MoveIt:
+```
+ros2 launch franka_fer_moveit_config real.launch.py use_rviz:=false robot_ip:=panda.robot
+```
+
+On your computer, start RViz and `pick_node`:
+```
+ros2 launch motion_planning pickplace.launch.xml demo:=false
+```
+
+Then trigger the pick service as above.
 
 ## Git
 Follow the [Simple Git Workflow](https://nu-msr.github.io/hackathon/git_intro.html#simple-git-workflow).

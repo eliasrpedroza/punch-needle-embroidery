@@ -1,1 +1,175 @@
-"""Test Motion Planner Node"""
+"""
+ROS-integrated test for the motion planning library.
+
+Runs against the Franka MoveIt demo (kinematic simulation, mock hardware).
+"""
+
+import time
+import unittest
+
+from control_msgs.action import FollowJointTrajectory
+from geometry_msgs.msg import Point
+from geometry_msgs.msg import Quaternion
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.substitutions import PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
+from launch_testing.actions import ReadyToTest
+import launch_testing.markers
+from launch_testing_ros.actions import EnableRmwIsolation
+from motion_planning.motion_planning_interface import MotionPlanningInterface
+from moveit_msgs.action import MoveGroup
+from moveit_msgs.msg import MoveItErrorCodes
+from moveit_msgs.msg import PlanningSceneComponents
+from moveit_msgs.srv import GetPlanningScene
+import pytest
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.executors import SingleThreadedExecutor
+from sensor_msgs.msg import JointState
+
+# gripper pointing down, in fer_link0
+DOWN = Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
+
+
+# Mark the launch description generation as a launch test
+# keep_alive keeps the launch running until the tests finish, even if every launched process exits
+@pytest.mark.launch_test
+@launch_testing.markers.keep_alive
+def generate_test_description():
+    """Launch the Franka MoveIt demo without rviz."""
+    return LaunchDescription(
+        [
+            EnableRmwIsolation(),  # Isolate tests from regular ROS nodes
+            IncludeLaunchDescription(
+                PathJoinSubstitution(
+                    [FindPackageShare('franka_fer_moveit_config'), 'launch', 'demo.launch.py']
+                ),
+                launch_arguments={'use_rviz': 'false'}.items(),
+            ),
+            ReadyToTest(),  # Enable the tests to begin
+        ]
+    )
+
+
+class TestMotionPlanner(unittest.TestCase):
+    """Test planning and execution through MotionPlanningInterface."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Run one time, when the testcase is loaded."""
+        rclpy.init()
+
+    @classmethod
+    def tearDownClass(cls):
+        """Run one time, when testcase is unloaded."""
+        rclpy.shutdown()
+
+    def setUp(self):
+        """Run before every test."""
+        # so before every test, we create a new node with the interface on it
+        self.node = rclpy.create_node('test_motion_planner_node')
+        self.mpi = MotionPlanningInterface(self.node)
+        self.executor = SingleThreadedExecutor()
+        self.executor.add_node(self.node)
+
+        # BEGIN_CITATION [1]
+        # move_group needs time to start, wait until it can take goals
+        move_client = ActionClient(self.node, MoveGroup, 'move_action')
+        assert move_client.wait_for_server(timeout_sec=60.0), 'move_action not available'
+
+        # the arm controller is spawned after move_group, executing before it is up fails
+        arm_client = ActionClient(
+            self.node, FollowJointTrajectory, 'fer_arm_controller/follow_joint_trajectory'
+        )
+        assert arm_client.wait_for_server(timeout_sec=60.0), 'arm controller not available'
+
+        # until the controllers are up, joint_state_publisher sends placeholder joints, which
+        # is a self-colliding pose, so wait for move_group to see the controller's joint states
+        self.controller_js = None
+        self.node.create_subscription(
+            JointState, 'joint_state_broadcaster/joint_states', self.controller_js_cb, 10
+        )
+        self.scene_client = self.node.create_client(GetPlanningScene, 'get_planning_scene')
+        assert self.scene_client.wait_for_service(timeout_sec=10.0), 'no get_planning_scene'
+        assert self.wait_for(self.move_group_ready, 30.0), 'move_group has no real robot state'
+        # END_CITATION
+
+    def tearDown(self):
+        """Run after every test."""
+        # so after every test we destroy the node
+        self.executor.remove_node(self.node)
+        self.node.destroy_node()
+
+    # BEGIN_CITATION [1]
+    def controller_js_cb(self, msg):
+        """Store the joint states published by the controller."""
+        self.controller_js = msg
+
+    def wait_for(self, condition, timeout):
+        """Spin until condition() is true or the timeout passes."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.executor.spin_once(timeout_sec=0.05)
+            if condition():
+                return True
+        return False
+
+    def move_group_ready(self):
+        """Return True once move_group's robot state matches the controller's joint states."""
+        if self.controller_js is None:
+            return False
+        future = self.scene_client.call_async(GetPlanningScene.Request(
+            components=PlanningSceneComponents(components=PlanningSceneComponents.ROBOT_STATE)
+        ))
+        self.executor.spin_until_future_complete(future, timeout_sec=2.0)
+        if not future.done() or future.result() is None:
+            return False
+        mg = future.result().scene.robot_state.joint_state
+        js = self.controller_js
+        if 'fer_joint4' not in mg.name or 'fer_joint4' not in js.name:
+            return False
+        mg_j4 = mg.position[list(mg.name).index('fer_joint4')]
+        js_j4 = js.position[list(js.name).index('fer_joint4')]
+        return abs(mg_j4 - js_j4) < 1e-3
+
+    def run_async(self, coro, timeout):
+        """Run a library coroutine on the executor and return its result."""
+        task = self.executor.create_task(coro)
+        self.executor.spin_until_future_complete(task, timeout_sec=timeout)
+        assert task.done(), 'task did not finish in time'
+        return task.result()
+
+    def test_pose_reached(self):
+        """Plan and execute to a pose, then check the end-effector is at that pose."""
+        target = Point(x=0.4, y=0.1, z=0.4)
+        result = self.run_async(
+            self.mpi.planner.plan_pose_goal(target, DOWN, execute=True), 60.0
+        )
+        assert result.error_code.val == MoveItErrorCodes.SUCCESS, (
+            f'planning failed: error_code={result.error_code.val}'
+        )
+
+        # let tf catch up with the final robot state
+        self.wait_for(lambda: False, 1.0)
+        pose = self.mpi.robot_state.get_ee_pose()
+        assert pose is not None, 'could not read end-effector pose'
+
+        p = pose.position
+        assert abs(p.x - target.x) < 0.01, f'x={p.x:.3f}, expected {target.x}'
+        assert abs(p.y - target.y) < 0.01, f'y={p.y:.3f}, expected {target.y}'
+        assert abs(p.z - target.z) < 0.01, f'z={p.z:.3f}, expected {target.z}'
+
+        # q and -q are the same orientation, so compare |q . target|
+        q = pose.orientation
+        dot = abs(q.x * DOWN.x + q.y * DOWN.y + q.z * DOWN.z + q.w * DOWN.w)
+        assert dot > 0.999, f'orientation {q} does not match {DOWN}'
+    # END_CITATION
+
+    @unittest.skip('needs PlanningScene to add a box')
+    def test_plan_into_obstacle_fails(self):
+        """Add a box to the scene, plan into it, and check that planning fails."""
+        # TODO: add a box at the target with self.mpi.scene, then:
+        # result = self.run_async(
+        #     self.mpi.planner.plan_pose_goal(<point inside box>, DOWN), 60.0)
+        # assert result.error_code.val != MoveItErrorCodes.SUCCESS

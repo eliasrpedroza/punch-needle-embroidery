@@ -1,7 +1,11 @@
 <launch>
-  <arg name="sim" default="true" description="launch moveit demo node as simulation, if false will talk to real robot arm"/>
-  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/demo.launch.py" if="$(var sim)"/>
+  <arg name="demo" default="true" description="launch moveit demo node as simulation, if false will talk to real robot arm"/>
+  <!-- demo mode -->
+  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/demo.launch.py" if="$(var demo)"/>
 
+  <!-- real mode -->
+  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/moveit_rviz.launch.py" unless="$(var demo)"/>
+  
   <node pkg="motion_planning" exec="pick_node">
     <param name="group_name" value="fer_manipulator"/>
     <param name="base_frame" value="fer_link0"/>

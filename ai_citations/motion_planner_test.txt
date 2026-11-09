@@ -1,0 +1,120 @@
+Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Date: 11/08/2026.
+Edited with AI transcript: Claude assembled this short transcript from the
+conversation.
+
+======================================================================
+User: Please help finish the core of this test file.
+
+Assistant:
+Launch franka_fer_moveit_config demo.launch.py with use_rviz:=false inside the
+launch test, then drive the library from the test node through
+MotionPlanningInterface.
+
+The demo needs time to come up, and planning too early fails in two ways:
+- move_group accepts goals before the arm controller is spawned, so execution
+  fails with CONTROL_FAILED (-4). Wait for the
+  fer_arm_controller/follow_joint_trajectory action server.
+- Until the controllers are up, joint_state_publisher sends placeholder joint
+  values, which is a self-colliding pose, so planning fails with
+  START_STATE_IN_COLLISION (-10). Subscribe to
+  joint_state_broadcaster/joint_states (only the controller publishes there)
+  and wait until move_group's robot state (from /get_planning_scene) matches it.
+
+The library functions are coroutines, so the test runs them on a
+SingleThreadedExecutor with create_task and spin_until_future_complete, always
+with a timeout so a hang fails the test instead of blocking it.
+
+Pose test: plan and execute to (0.4, 0.1, 0.4) with the gripper pointing down,
+then read the end-effector pose from RobotState and compare. Position within
+0.01 m, matching the goal region of plan_pose_goal. q and -q are the same
+orientation, so compare |q . target| > 0.999 instead of the components.
+
+The post-shutdown exit-code check is left out: the test only launches the
+MoveIt demo, and move_group can exit with a non-zero code on shutdown.
+
+Full code written by Claude (used in the test file between BEGIN_CITATION
+and END_CITATION):
+
+    # in setUp:
+        # move_group needs time to start, wait until it can take goals
+        move_client = ActionClient(self.node, MoveGroup, 'move_action')
+        assert move_client.wait_for_server(timeout_sec=60.0), 'move_action not available'
+
+        # the arm controller is spawned after move_group, executing before it is up fails
+        arm_client = ActionClient(
+            self.node, FollowJointTrajectory, 'fer_arm_controller/follow_joint_trajectory'
+        )
+        assert arm_client.wait_for_server(timeout_sec=60.0), 'arm controller not available'
+
+        # until the controllers are up, joint_state_publisher sends placeholder joints, which
+        # is a self-colliding pose, so wait for move_group to see the controller's joint states
+        self.controller_js = None
+        self.node.create_subscription(
+            JointState, 'joint_state_broadcaster/joint_states', self.controller_js_cb, 10
+        )
+        self.scene_client = self.node.create_client(GetPlanningScene, 'get_planning_scene')
+        assert self.scene_client.wait_for_service(timeout_sec=10.0), 'no get_planning_scene'
+        assert self.wait_for(self.move_group_ready, 30.0), 'move_group has no real robot state'
+
+    def controller_js_cb(self, msg):
+        """Store the joint states published by the controller."""
+        self.controller_js = msg
+
+    def wait_for(self, condition, timeout):
+        """Spin until condition() is true or the timeout passes."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.executor.spin_once(timeout_sec=0.05)
+            if condition():
+                return True
+        return False
+
+    def move_group_ready(self):
+        """Return True once move_group's robot state matches the controller's joint states."""
+        if self.controller_js is None:
+            return False
+        future = self.scene_client.call_async(GetPlanningScene.Request(
+            components=PlanningSceneComponents(components=PlanningSceneComponents.ROBOT_STATE)
+        ))
+        self.executor.spin_until_future_complete(future, timeout_sec=2.0)
+        if not future.done() or future.result() is None:
+            return False
+        mg = future.result().scene.robot_state.joint_state
+        js = self.controller_js
+        if 'fer_joint4' not in mg.name or 'fer_joint4' not in js.name:
+            return False
+        mg_j4 = mg.position[list(mg.name).index('fer_joint4')]
+        js_j4 = js.position[list(js.name).index('fer_joint4')]
+        return abs(mg_j4 - js_j4) < 1e-3
+
+    def run_async(self, coro, timeout):
+        """Run a library coroutine on the executor and return its result."""
+        task = self.executor.create_task(coro)
+        self.executor.spin_until_future_complete(task, timeout_sec=timeout)
+        assert task.done(), 'task did not finish in time'
+        return task.result()
+
+    def test_pose_reached(self):
+        """Plan and execute to a pose, then check the end-effector is at that pose."""
+        target = Point(x=0.4, y=0.1, z=0.4)
+        result = self.run_async(
+            self.mpi.planner.plan_pose_goal(target, DOWN, execute=True), 60.0
+        )
+        assert result.error_code.val == MoveItErrorCodes.SUCCESS, (
+            f'planning failed: error_code={result.error_code.val}'
+        )
+
+        # let tf catch up with the final robot state
+        self.wait_for(lambda: False, 1.0)
+        pose = self.mpi.robot_state.get_ee_pose()
+        assert pose is not None, 'could not read end-effector pose'
+
+        p = pose.position
+        assert abs(p.x - target.x) < 0.01, f'x={p.x:.3f}, expected {target.x}'
+        assert abs(p.y - target.y) < 0.01, f'y={p.y:.3f}, expected {target.y}'
+        assert abs(p.z - target.z) < 0.01, f'z={p.z:.3f}, expected {target.z}'
+
+        # q and -q are the same orientation, so compare |q . target|
+        q = pose.orientation
+        dot = abs(q.x * DOWN.x + q.y * DOWN.y + q.z * DOWN.z + q.w * DOWN.w)
+        assert dot > 0.999, f'orientation {q} does not match {DOWN}'

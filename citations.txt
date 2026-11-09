@@ -1,0 +1,5 @@
+[1] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used On: 11/08/2026.
+    Edited with AI Transcript: ai_citations/motion_planner_test.txt
+    Core of test/test_motion_planner.py: waiting until move_group, the arm
+    controller and move_group's robot state are ready, the wait_for and
+    run_async helpers, and the pose-reached test.
