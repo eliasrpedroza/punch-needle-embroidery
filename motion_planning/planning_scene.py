@@ -50,6 +50,17 @@ class PlanningScene:
         self.scene_client = self.node.create_client(ApplyPlanningScene, '/apply_planning_scene', callback_group=MutuallyExclusiveCallbackGroup())
 
     def position_to_pose(self, position: list[float]) -> Pose:
+
+        """
+        Convert a 3D position into a Pose with no rotation.
+
+        Args:
+            position (list[float]): Position [x, y, z] in meters.
+
+        Returns:
+            Pose: Pose derived from given position.
+        """
+
         pose = Pose()
         pose.position.x = position[0]
         pose.position.y = position[1]
@@ -60,7 +71,7 @@ class PlanningScene:
     
     async def send_scene_request(self, scene):
         """
-        Apply changes to scene.
+        Send scene request to MoveIt
 
         Args:
             scene (PlanningScene): desired new scene
@@ -71,7 +82,17 @@ class PlanningScene:
         return response.success
 
     async def add_box(self, id: str, pose: Pose, size: list[float]) -> bool:
-        """Add box to MoveIt's planning scene."""
+        """
+        Add a box collision object to the planning scene.
+
+        Args:
+            id (str): ID for the collision object.
+            pose (Pose): Pose of the box relative to the base frame.
+            size (list[float]): Box dimensions [x, y, z] in meters.
+
+        Returns:
+            bool: True if MoveIt successfully applies the update.
+        """
 
         # Begin citation [3]
         collision_object = CollisionObject()
@@ -90,10 +111,20 @@ class PlanningScene:
         scene.is_diff = True
         scene.world.collision_objects.append(collision_object)
         # End citation [3]
-        
+
         return await self.send_scene_request(scene)
 
     async def remove_box(self, id:str) -> bool:
+        """
+        Remove a box collision object from the planning scene.
+
+        Args:
+            id (str): ID for the collision object.
+
+        Returns:
+            bool: True if MoveIt successfully applies the update.
+        """
+        
         collision_object = CollisionObject()
         collision_object.header.frame_id = self.base_frame
         collision_object.id = id
@@ -106,6 +137,16 @@ class PlanningScene:
         return await self.send_scene_request(scene)
 
     async def attach_collision_object(self, id: str):
+        """
+        Attach collision object to the end effector.
+
+        Args:
+            id (str): ID for the collision object.
+
+        Returns:
+            bool: True if MoveIt successfully applies the update.
+        """
+        
 
         collision_object = AttachedCollisionObject(
             object=CollisionObject(id=id, operation=CollisionObject.ADD)
@@ -122,6 +163,15 @@ class PlanningScene:
         return await self.send_scene_request(scene)
 
     async def detach_object(self, id: str):
+        """
+        Detach collision object to the end effector.
+
+        Args:
+            id (str): ID for the collision object.
+
+        Returns:
+            bool: True if MoveIt successfully applies the update.
+        """
         collision_object = AttachedCollisionObject(
             object=CollisionObject(id=id, operation=CollisionObject.REMOVE)
         )
@@ -136,6 +186,9 @@ class PlanningScene:
         return await self.send_scene_request(scene)
 
     async def load_scene(self):
+        """
+        Load initial scene to MoveIt.
+        """
         object = await self.add_box('object', self.position_to_pose(self.object_pos), self.object_size)
         obstacle = await self.add_box('obstacle', self.position_to_pose(self.obstacle_pos), self.obstacle_size)
         table = await self.add_box('table', self.position_to_pose(self.table_pos), self.table_size)
