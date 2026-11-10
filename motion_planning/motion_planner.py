@@ -16,12 +16,14 @@ from moveit_msgs.msg import PositionConstraint
 from moveit_msgs.msg import RobotState as RobotStateMsg  # not THE RobotState
 from moveit_msgs.msg import RobotTrajectory
 from moveit_msgs.srv import GetCartesianPath
+from rcl_interfaces.msg import ParameterType
 from rcl_interfaces.srv import GetParameters
 from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import Header
+import xml.etree.ElementTree as ET
 
 
 class MotionPlanner:
@@ -70,6 +72,7 @@ class MotionPlanner:
         self.group_name = group_name
         self.base_frame = base_frame
         self.ee_link = ee_link
+        self.named_states_dict = None
 
     async def _plan(
         self,
@@ -241,6 +244,58 @@ class MotionPlanner:
             start_state=start_state,
         )
 
+    async def load_named_states(self) -> dict[str, dict[str, dict[str, float]]]:
+        """"""
+        if self.named_states_dict is not None:
+            return self.named_states_dict
+        
+        # dict strucure is {group name, {group_state, {joint_name, joint_angle}}}
+        named_states_dict: dict[str, dict[str, dict[str, float]]] = {}
+
+        # Confirm service is availible (AI citation)
+        if not self._param_client.service_is_ready():
+            self.node.get_logger().warning('/move_group/get_parameters service is not ready')
+            raise RuntimeError('/move_group/get_parameters service unavailible')
+
+        request = GetParameters.Request(names=['robot_description_semantic'])
+        response = await self._param_client.call_async(request)
+
+        value = response.values[0]
+        if value.type != ParameterType.PARAMETER_STRING:
+            raise RuntimeError('robot_description_semantic parameter does not exist for move_group')
+        srdf_string = value.string_value
+
+        try:
+            root = ET.fromstring(srdf_string)
+
+            # find and parse group states
+            for group_state in root.findall('group_state'):
+                group_name = group_state.get('group')
+                state_name = group_state.get('name')
+
+                if group_name not in named_states_dict:
+                    named_states_dict[group_name] = {}
+
+                # create joint positions
+                joint_positions = {}
+
+                for joint in group_state.findall('joint'):
+                    joint_name = joint.get('name')
+                    joint_value = float(joint.get('value'))
+                    joint_positions[joint_name] = joint_value
+
+                named_states_dict[group_name][state_name] = joint_positions
+
+        except ET.ParseError as err:
+            self.node.get_logger().warning(
+                f'Failed to parse srdf xml: {err}'
+            )
+            raise RuntimeError('SRDF xml unable to be parsed')
+
+        self.named_states_dict = named_states_dict
+        return named_states_dict
+        
+
     async def plan_named_goal(
         self,
         name,
@@ -249,7 +304,21 @@ class MotionPlanner:
         max_velocity_scaling_factor: float = 0.5,
         max_acceleration_scaling_factor: float = 0.5,
     ) -> MoveGroup.Result:
-        pass
+        full_dict = (await self.load_named_states())
+        states = full_dict.get(self.group_name, {})
+
+        if name not in states:
+            raise ValueError(f'Named configuration: {name} is unknown')
+
+        result = await self.plan_joint_goal(
+            joint_goal=states[name],
+            execute=execute,
+            start_state=start_state,
+            max_velocity_scaling_factor=max_velocity_scaling_factor,
+            max_acceleration_scaling_factor=max_acceleration_scaling_factor
+        )
+        
+        return result
 
     async def plan_cartesian(
         self,
