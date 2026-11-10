@@ -29,20 +29,17 @@ class PlanningScene:
         self.ee_frame = ee_frame
         
         # Obstacle
-        self.node.declare_parameter('obstacle.position', [0.6, -0.2, 0.2])
-        self.node.declare_parameter('obstacle.size', [0.2, 0.2, 0.4])
+        
         self.obstacle_pos = self.node.get_parameter('obstacle.position').value
         self.obstacle_size = self.node.get_parameter('obstacle.size').value
 
         # Object
-        self.node.declare_parameter('object.position', [0.4, 0.4, 0.05])
-        self.node.declare_parameter('object.size', [0.05, 0.05, 0.1])
+        
         self.object_pos = self.node.get_parameter('object.position').value
         self.object_size = self.node.get_parameter('object.size').value
 
         # Table
-        self.node.declare_parameter('table.position', [0.0, 0.0, 0.0])
-        self.node.declare_parameter('table.size', [1.0, 0.6, 0.1])
+        
         self.table_pos = self.node.get_parameter('table.position').value
         self.table_size = self.node.get_parameter('table.size').value
 

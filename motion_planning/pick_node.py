@@ -1,6 +1,7 @@
 """Sample task node that uses MotionPlanningInterface."""
 
 from geometry_msgs.msg import Point
+from geometry_msgs.msg import Pose
 from geometry_msgs.msg import Quaternion
 from motion_planning.motion_planning_interface import MotionPlanningInterface
 import rclpy
@@ -9,6 +10,7 @@ from rclpy.node import Node
 from std_srvs.srv import Empty
 from rclpy.task import Future
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from geometry_msgs.msg import Point
 
 class PickNode(Node):
     """Sample task node."""
@@ -17,8 +19,16 @@ class PickNode(Node):
         super().__init__('pick_node')
         group = self.declare_parameter('group_name', 'fer_manipulator').value
         frame = self.declare_parameter('base_frame', 'fer_link0').value
+        self.node.declare_parameter('obstacle.position', [0.6, -0.2, 0.2])
+        self.node.declare_parameter('obstacle.size', [0.2, 0.2, 0.4])
+        self.node.declare_parameter('object.position', [0.4, 0.4, 0.05])
+        self.node.declare_parameter('object.size', [0.05, 0.05, 0.1])
+        self.node.declare_parameter('table.position', [0.0, 0.0, 0.0])
+        self.node.declare_parameter('table.size', [1.0, 0.6, 0.1])
         self.mpi = MotionPlanningInterface(self, group, frame)
 
+        self.object_pos = self.node.get_parameter('object.position').value
+        self.object_size = self.node.get_parameter('object.size').value
         # create pick service
         self.pick_service = self.create_service(Empty, 'pick', self.pick_cb)
 
@@ -40,19 +50,58 @@ class PickNode(Node):
 
         planner = self.mpi.planner
         hand = self.mpi.hand
-        await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True, tolerance=1e-4)
 
+        # 1. Moves the arm directly above the object
+        await self.sleep(0.5)
+        pregrasp_pose_high = Point(self.object_pos[0], self.object_pos[1], self.object_pos[2] + 0.4)
+        await planner.plan_pose_goal(pregrasp_pose_high, execute=True)
+
+        # 2. Opens the gripper
         await self.sleep(0.5)
         await hand.plan_joint_goal({'fer_finger_joint1': 0.04}, execute=True)
+
+        # 3. Moves directly downwards until the object is between the grippers
+        await self.sleep(0.5)
+        pregrasp_pose_low = Pose(position=Point(self.object_pos[0], self.object_pos[1], self.object_pos[2]))
+        await planner.plan_cartesian([pregrasp_pose_low], execute=True)
+
+        # 4. Closes the gripper
+        await self.sleep(0.5)
+        await hand.plan_joint_goal({'fer_finger_joint1': 0.02}, execute=True, tolerance=1e-4)
+
+        # 5. Lifts the object slightly off the table, Attaches a rectangle (roughly corresponding to the size of the object) to the end-effector
+        await self.sleep(0.5)
+        await self.mpi.scene.attach_collision_object("object")
+        postgrasp_pose_low = Pose(position=Point(self.object_pos[0], self.object_pos[1], self.object_pos[2] + 0.2))
+        await planner.plan_cartesian([postgrasp_pose_low], execute=True)
+
+        # 7. Moves the object to the other side of the obstacle
+        await self.sleep(0.5)
+        postgrasp_pose_other_side = Point(
+            self.object_pos[0],
+            -self.object_pos[1],
+            self.object_pos[2],
+        )
+        await planner.plan_pose_goal(postgrasp_pose_other_side, execute=True)
+        await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True, tolerance=1e-4)
+
+        # 8. Releases the object and detaches the rectangle
+        await self.sleep(0.5)
+        await self.mpi.scene.detach_object("object")
+        await hand.plan_joint_goal({'fer_finger_joint1': 0.04}, execute=True)
+
+        # 9. Go back to ready pose
         await self.sleep(0.5)
         await planner.plan_named_goal('ready', execute=True)
+
         await self.sleep(0.5)
-        await planner.plan_pose_goal(
-            position=Point(x=0.4, y=0.0, z=0.4),
-            orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0),
-            execute=True,
-        )
         await hand.plan_joint_goal({'fer_finger_joint1': 0.0}, execute=True, tolerance=1e-4)
+        # await planner.plan_pose_goal(
+        #     position=Point(x=0.4, y=0.0, z=0.4),
+        #     orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0),
+        #     execute=True,
+        # )
+        
         return response
 
 
