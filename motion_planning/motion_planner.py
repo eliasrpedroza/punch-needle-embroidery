@@ -261,6 +261,7 @@ class MotionPlanner:
         revolute_jump_threshold = 0.0,
         avoid_collisions = True,
         path_constraints = None,
+        min_fraction = 1.0,
 
     ) -> tuple[GetCartesianPath.Response, ExecuteTrajectory.Result | None]:
         """
@@ -275,6 +276,7 @@ class MotionPlanner:
         :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold. 
         :param avoid_collisions: if True, stop path at first collision.
         :param path_constraints: optional constraints to hold along path.
+        :param, min_fraction: optional, specifies the fraction of full path that defines success.
         :return: GetCartesianPath.Response, execution result or None if not executed
         """
         # Include Header, group_name, link_name
@@ -323,7 +325,7 @@ class MotionPlanner:
             return response, None
 
         # full path planning can still be unsuccessful without an error code (fraction < 1.0)
-        elif response.fraction < 1.0:
+        elif response.fraction < min_fraction:
             self.node.get_logger().warning(
                 f'Cartesian path stopped at {100 * response.fraction:.2f}% of path completion'
             )
