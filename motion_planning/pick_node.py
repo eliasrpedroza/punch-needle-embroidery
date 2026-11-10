@@ -53,7 +53,7 @@ class PickNode(Node):
 
         # 1. Moves the arm directly above the object
         await self.sleep(0.5)
-        pregrasp_pose_high = Point(self.object_pos[0], self.object_pos[1], self.object_pos[2] + 0.4)
+        pregrasp_pose_high = Point(x=self.object_pos[0], y=self.object_pos[1], z=self.object_pos[2] + 0.4)
         await planner.plan_pose_goal(pregrasp_pose_high, execute=True)
 
         # 2. Opens the gripper
@@ -62,7 +62,7 @@ class PickNode(Node):
 
         # 3. Moves directly downwards until the object is between the grippers
         await self.sleep(0.5)
-        pregrasp_pose_low = Pose(position=Point(self.object_pos[0], self.object_pos[1], self.object_pos[2]))
+        pregrasp_pose_low = Pose(position=Point(x=self.object_pos[0], y=self.object_pos[1], z=self.object_pos[2]))
         await planner.plan_cartesian([pregrasp_pose_low], execute=True)
 
         # 4. Closes the gripper
@@ -72,15 +72,15 @@ class PickNode(Node):
         # 5. Lifts the object slightly off the table, Attaches a rectangle (roughly corresponding to the size of the object) to the end-effector
         await self.sleep(0.5)
         await self.mpi.scene.attach_collision_object("object")
-        postgrasp_pose_low = Pose(position=Point(self.object_pos[0], self.object_pos[1], self.object_pos[2] + 0.2))
+        postgrasp_pose_low = Pose(position=Point(x=self.object_pos[0], y=self.object_pos[1], z=self.object_pos[2] + 0.2))
         await planner.plan_cartesian([postgrasp_pose_low], execute=True)
 
         # 7. Moves the object to the other side of the obstacle
         await self.sleep(0.5)
         postgrasp_pose_other_side = Point(
-            self.object_pos[0],
-            -self.object_pos[1],
-            self.object_pos[2],
+            x=self.object_pos[0],
+            y=-self.object_pos[1],
+            z=self.object_pos[2],
         )
         await planner.plan_pose_goal(postgrasp_pose_other_side, execute=True)
         await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True, tolerance=1e-4)
