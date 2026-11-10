@@ -7,7 +7,8 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_srvs.srv import Empty
-
+from rclpy.task import Future
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 
 class PickNode(Node):
     """Sample task node."""
@@ -21,6 +22,16 @@ class PickNode(Node):
         # create pick service
         self.pick_service = self.create_service(Empty, 'pick', self.pick_cb)
 
+    # BEGIN_CITATION [5]
+    async def sleep(self, seconds: float):
+        """Wait without blocking the executor."""
+        done = Future()
+        timer = self.create_timer(seconds, lambda: done.set_result(None),
+                                    callback_group=MutuallyExclusiveCallbackGroup())
+        await done
+        self.destroy_timer(timer)
+    # END_CITATION
+
     async def pick_cb(self, request, response):
         # Load table, object, and obstacle into MoveIt before any motion is planned
         loaded = await self.mpi.scene.load_scene()
@@ -28,17 +39,23 @@ class PickNode(Node):
             self.get_logger().warning('Scene (table, object, and obstacle) not loaded!')
 
         planner = self.mpi.planner
+        hand = self.mpi.hand
+        await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True, tolerance=1e-4)
 
-        await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True)
-
+        await self.sleep(0.5)
+        await hand.plan_joint_goal({'fer_finger_joint1': 0.04}, execute=True)
+        await self.sleep(0.5)
         await planner.plan_named_goal('ready', execute=True)
-
+        await self.sleep(0.5)
         await planner.plan_pose_goal(
             position=Point(x=0.4, y=0.0, z=0.4),
             orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0),
             execute=True,
         )
+        await hand.plan_joint_goal({'fer_finger_joint1': 0.0}, execute=True, tolerance=1e-4)
         return response
+
+
 
 
 def main(args=None):

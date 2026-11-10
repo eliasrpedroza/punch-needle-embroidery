@@ -149,6 +149,7 @@ class MotionPlanner:
         joint_goal: dict[str, float],
         execute: bool = False,
         start_state: RobotStateMsg | None = None,
+        tolerance: float = 1e-2,
         max_velocity_scaling_factor: float = 0.5,
         max_acceleration_scaling_factor: float = 0.5,
     ) -> MoveGroup.Result:
@@ -172,8 +173,8 @@ class MotionPlanner:
                 JointConstraint(
                     joint_name=name,
                     position=pos,
-                    tolerance_above=1e-2,
-                    tolerance_below=1e-2,
+                    tolerance_above=tolerance,
+                    tolerance_below=tolerance,
                     weight=1.0,
                 )
             )
