@@ -54,10 +54,12 @@ class PickNode(Node):
         # 1. Moves the arm directly above the object
         await self.sleep(0.5)
         pregrasp_pose_high = Point(x=self.object_pos[0], y=self.object_pos[1], z=self.object_pos[2] + 0.4)
-        await planner.plan_pose_goal(pregrasp_pose_high, execute=True)
+        await planner.plan_pose_goal(pregrasp_pose_high, 
+                                     orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0),
+                                     execute=True)
 
         # 2. Opens the gripper
-        await self.sleep(0.5)
+        await self.sleep(3.0)
         await hand.plan_joint_goal({'fer_finger_joint1': 0.04}, execute=True)
 
         # 3. Moves directly downwards until the object is between the grippers
@@ -82,7 +84,7 @@ class PickNode(Node):
             y=-self.object_pos[1],
             z=self.object_pos[2],
         )
-        await planner.plan_pose_goal(postgrasp_pose_other_side, execute=True)
+        await planner.plan_pose_goal(postgrasp_pose_other_side, orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), execute=True)
         await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True, tolerance=1e-4)
 
         # 8. Releases the object and detaches the rectangle
