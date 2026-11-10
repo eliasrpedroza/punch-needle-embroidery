@@ -19,16 +19,16 @@ class PickNode(Node):
         super().__init__('pick_node')
         group = self.declare_parameter('group_name', 'fer_manipulator').value
         frame = self.declare_parameter('base_frame', 'fer_link0').value
-        self.node.declare_parameter('obstacle.position', [0.6, -0.2, 0.2])
-        self.node.declare_parameter('obstacle.size', [0.2, 0.2, 0.4])
-        self.node.declare_parameter('object.position', [0.4, 0.4, 0.05])
-        self.node.declare_parameter('object.size', [0.05, 0.05, 0.1])
-        self.node.declare_parameter('table.position', [0.0, 0.0, 0.0])
-        self.node.declare_parameter('table.size', [1.0, 0.6, 0.1])
+        self.declare_parameter('obstacle.position', [0.6, -0.2, 0.2])
+        self.declare_parameter('obstacle.size', [0.2, 0.2, 0.4])
+        self.declare_parameter('object.position', [0.4, 0.4, 0.05])
+        self.declare_parameter('object.size', [0.05, 0.05, 0.1])
+        self.declare_parameter('table.position', [0.0, 0.0, 0.0])
+        self.declare_parameter('table.size', [1.0, 0.6, 0.1])
         self.mpi = MotionPlanningInterface(self, group, frame)
 
-        self.object_pos = self.node.get_parameter('object.position').value
-        self.object_size = self.node.get_parameter('object.size').value
+        self.object_pos = self.get_parameter('object.position').value
+        self.object_size = self.get_parameter('object.size').value
         # create pick service
         self.pick_service = self.create_service(Empty, 'pick', self.pick_cb)
 
