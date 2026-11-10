@@ -343,7 +343,8 @@ class MotionPlanner:
         jump_threshold: float = 5.0,
         revolute_jump_threshold = 0.0,
         avoid_collisions = True,
-        path_constraints = None,
+        path_constraints: Constraints | None = None,
+        orientation: Quaternion | None = None,
         min_fraction = 1.0,
 
     ) -> tuple[GetCartesianPath.Response, ExecuteTrajectory.Result | None]:
@@ -358,7 +359,8 @@ class MotionPlanner:
         :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold. 
         :param avoid_collisions: if True, stop path at first collision.
         :param path_constraints: optional constraints to hold along path.
-        :param, min_fraction: optional, specifies the fraction of full path that defines success.
+        :param orientation: optional quaternion orientation to be wrapped into path_constraints.
+        :param min_fraction: optional, specifies the fraction of full path that defines success.
         :return: GetCartesianPath.Response, execution result or None if not executed
         """
         # Include Header, group_name, link_name
@@ -374,6 +376,8 @@ class MotionPlanner:
         if start_state is None:
             # set it to current state before continuing, no error
             start_state = RobotStateMsg(is_diff=True)
+        if orientation is not None:
+            waypoints = [Pose(position=wp.position, orientation=orientation) for wp in waypoints]
         
         # Confirm service is availible (AI citation)
         if not self._cartesian_client.service_is_ready():

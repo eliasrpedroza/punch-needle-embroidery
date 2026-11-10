@@ -65,7 +65,8 @@ class PickNode(Node):
         # 3. Moves directly downwards until the object is between the grippers
         await self.sleep(0.5)
         pregrasp_pose_low = Pose(position=Point(x=self.object_pos[0], y=self.object_pos[1], z=self.object_pos[2]))
-        await planner.plan_cartesian([pregrasp_pose_low], execute=True)
+        await planner.plan_cartesian([pregrasp_pose_low], execute=True,
+                                     orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0))
 
         # 4. Closes the gripper
         await self.sleep(0.5)
