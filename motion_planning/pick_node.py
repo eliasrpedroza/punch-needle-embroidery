@@ -22,6 +22,11 @@ class PickNode(Node):
         self.pick_service = self.create_service(Empty, 'pick', self.pick_cb)
 
     async def pick_cb(self, request, response):
+        # Load table, object, and obstacle into MoveIt before any motion is planned
+        loaded = await self.mpi.scene.load_scene()
+        if not loaded:
+            self.get_logger().warning('Scene (table, object, and obstacle) not loaded!')
+
         planner = self.mpi.planner
 
         await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True)
