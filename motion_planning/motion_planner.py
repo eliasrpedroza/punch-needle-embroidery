@@ -253,39 +253,55 @@ class MotionPlanner:
 
     async def plan_cartesian(
         self,
+        waypoints: list[Pose],
         start_state: RobotStateMsg | None = None,
-        execute = False,
-        waypoints = list(Pose),
-        max_step = 0.01,
-        jump_threshold = 0.1,
-        revolute_jump_threshold = 0.1,
+        execute: bool = False,
+        max_step: float = 0.01,
+        jump_threshold: float = 5.0,
+        revolute_jump_threshold = 0.0,
         avoid_collisions = True,
         path_constraints = None,
 
-    ):
+    ) -> tuple[GetCartesianPath.Response, ExecuteTrajectory.Result | None]:
+        """
+        Plan a cartesian coordinate path for end effector, and execute if requested.
+
+        :param waypoints: Pose points on cartesian path visited in order.
+        :param start_state: RobotState msg to begin with. If None, use current state.
+        :param execute: if True, plan and execute; if False, plan only
+        :param start_state: RobotState msg to begin with, if None, then use current state
+        :param max_step: max cartesian distance to jump between IK solutions on path.
+        :param jump_threshold: maximum joint space jump amount, 0.0 removes threshold.
+        :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold. 
+        :param avoid_collisions: if True, stop path at first collision.
+        :param path_constraints: optional constraints to hold along path.
+        :return: GetCartesianPath.Response, execution result or None if not executed
+        """
         # Include Header, group_name, link_name
         # Ensure funciton inputs can yield real path plan
         # Mandatory inputs: size > 0 waypoints, group_name, start_state
         # Also confirm service is availible
         if not waypoints:
-            return # break and log an error in the call
+            raise RuntimeError('No waypoints passed') # break and log an error in the call
         if not self.group_name:
-            return # break and log an error in the call
+            raise RuntimeError('No group_name specified') # break and log an error in the call
         if not self.base_frame:
-            return # confirm we have a valid base frame for header
+            raise RuntimeError('No base_frame specified') # confirm we have a valid base frame for header
         if start_state is None:
             # set it to current state before continuing, no error
             start_state = RobotStateMsg(is_diff=True)
         
         # Confirm service is availible (AI citation)
-        while not self._cartesian_client.wait_for_service(timeout_sec=1.0):
-            self.get_logger().info('compute_cartesian_path not availible, waiting again...')
+        if not self._cartesian_client.service_is_ready():
+            self.node.get_logger().warning('compute_cartesian_path not ready')
+            raise RuntimeError('compute_cartesian_path service unavailible')
 
         # Build request
         request = GetCartesianPath.Request()
 
         # Using dot variable setting to avoid name collisions
-        request.header = self.base_frame
+        request.header.frame_id = self.base_frame
+        request.group_name = self.group_name
         request.start_state = start_state
         request.link_name = self.ee_link
         request.waypoints = waypoints
@@ -293,26 +309,28 @@ class MotionPlanner:
         request.jump_threshold = jump_threshold
         request.revolute_jump_threshold = revolute_jump_threshold
         request.avoid_collisions = avoid_collisions
-        request.path_constraints = path_constraints
+        if path_constraints is not None:
+            request.path_constraints = path_constraints
 
         # Call service with fully built request
-        handle = (await self._cartesian_client.send_goal_async(request))
-        response = (await handle.get_result_async()).result
+        response = (await self._cartesian_client.call_async(request))
 
         # Check result validity
         if response.error_code.val != MoveItErrorCodes.SUCCESS:
             self.node.get_logger().warning(
                 f'Cartesian Planning failed: error_code={response.error_code.val}'
             )
+            return response, None
+
         # full path planning can still be unsuccessful without an error code (fraction < 1.0)
         elif response.fraction < 1.0:
-            self.node.get_logger().info(
+            self.node.get_logger().warning(
                 f'Cartesian path stopped at {100 * response.fraction:.2f}% of path completion'
             )
+            return response, None
 
-        # Consider not allowing execution unless fraction 100%
         result_exec_plan = None
         if execute:
-            result_exec_plan = await self.exec_plan(request.solution)
+            result_exec_plan = await self.exec_plan(response.solution)
 
         return response, result_exec_plan
