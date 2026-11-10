@@ -251,5 +251,47 @@ class MotionPlanner:
     ) -> MoveGroup.Result:
         pass
 
-    async def plan_cartesian(self):
+    async def plan_cartesian(
+        self,
+        start_state: RobotStateMsg | None = None,
+        execute = False,
+        waypoints = list(Pose),
+        max_step = 0.01,
+        jump_threshold = 0.1,
+        revolute_jump_threshold = 0.1,
+        avoid_collisions = True,
+        path_constraints = None,
+
+    ):
+        # Include Header, group_name, link_name
+        # Ensure funciton inputs can yield real path plan
+        # Mandatory inputs: size > 0 waypoints, group_name, start_state
+        # Also confirm service is availible
+        if not waypoints:
+            return # break and log an error in the call
+        if not self.group_name:
+            return # break and log an error in the call
+        if not self.base_frame:
+            return # confirm we have a valid base frame for header
+        if start_state is None:
+            # set it to current state before continuing, no error
+            start_state = RobotStateMsg(is_diff=True)
+        
+        # may need to confirm service is availible (AI citation)
+        
+        # Build request
+        request = GetCartesianPath.Request()
+        request.header = self.base_frame
+        request.start_state = start_state
+        request.link_name = self.ee_link
+        request.waypoints = waypoints
+        request.max_step = max_step
+        request.jump_threshold = jump_threshold
+        request.revolute_jump_threshold = revolute_jump_threshold
+        request.avoid_collisions = avoid_collisions
+        request.path_constraints = path_constraints
+
+        # Call service with fully built request
+        
+
         pass
