@@ -277,10 +277,14 @@ class MotionPlanner:
             # set it to current state before continuing, no error
             start_state = RobotStateMsg(is_diff=True)
         
-        # may need to confirm service is availible (AI citation)
-        
+        # Confirm service is availible (AI citation)
+        while not self._cartesian_client.wait_for_service(timeout_sec=1.0):
+            self.get_logger().info('compute_cartesian_path not availible, waiting again...')
+
         # Build request
         request = GetCartesianPath.Request()
+
+        # Using dot variable setting to avoid name collisions
         request.header = self.base_frame
         request.start_state = start_state
         request.link_name = self.ee_link
@@ -292,6 +296,23 @@ class MotionPlanner:
         request.path_constraints = path_constraints
 
         # Call service with fully built request
-        
+        handle = (await self._cartesian_client.send_goal_async(request))
+        response = (await handle.get_result_async()).result
 
-        pass
+        # Check result validity
+        if response.error_code.val != MoveItErrorCodes.SUCCESS:
+            self.node.get_logger().warning(
+                f'Cartesian Planning failed: error_code={response.error_code.val}'
+            )
+        # full path planning can still be unsuccessful without an error code (fraction < 1.0)
+        elif response.fraction < 1.0:
+            self.node.get_logger().info(
+                f'Cartesian path stopped at {100 * response.fraction:.2f}% of path completion'
+            )
+
+        # Consider not allowing execution unless fraction 100%
+        result_exec_plan = None
+        if execute:
+            result_exec_plan = await self.exec_plan(request.solution)
+
+        return response, result_exec_plan
