@@ -245,7 +245,7 @@ class MotionPlanner:
         )
 
     async def load_named_states(self) -> dict[str, dict[str, dict[str, float]]]:
-        """"""
+        """Parse xml file text retrived using get_parameters, return dict of named states and joint angles."""
         if self.named_states_dict is not None:
             return self.named_states_dict
         
@@ -265,6 +265,7 @@ class MotionPlanner:
             raise RuntimeError('robot_description_semantic parameter does not exist for move_group')
         srdf_string = value.string_value
 
+        # ai citation for using ET
         try:
             root = ET.fromstring(srdf_string)
 
@@ -304,6 +305,18 @@ class MotionPlanner:
         max_velocity_scaling_factor: float = 0.5,
         max_acceleration_scaling_factor: float = 0.5,
     ) -> MoveGroup.Result:
+        """
+        Plan a path to a named state defined in SRDF file.
+
+        :param name: name of goal position for movement.
+        :param start_state: RobotState msg to begin with. If None, use current state.
+        :param execute: if True, plan and execute; if False, plan only.
+        :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
+            franka's max capability.
+        :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
+            franka's max capability.
+        :return: result of plan_joint_goal based on joint dictionary inputs.
+        """
         full_dict = (await self.load_named_states())
         states = full_dict.get(self.group_name, {})
 
@@ -339,7 +352,6 @@ class MotionPlanner:
         :param waypoints: Pose points on cartesian path visited in order.
         :param start_state: RobotState msg to begin with. If None, use current state.
         :param execute: if True, plan and execute; if False, plan only
-        :param start_state: RobotState msg to begin with, if None, then use current state
         :param max_step: max cartesian distance to jump between IK solutions on path.
         :param jump_threshold: maximum joint space jump amount, 0.0 removes threshold.
         :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold. 
