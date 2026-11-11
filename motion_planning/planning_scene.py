@@ -150,7 +150,7 @@ class PlanningScene:
         )
 
         collision_object.link_name = self.ee_frame
-        collision_object.touch_links = [self.ee_frame]
+        collision_object.touch_links = ['fer_hand', 'fer_leftfinger', 'fer_rightfinger']
 
         scene = PlanningSceneMsg()
         scene.is_diff = True

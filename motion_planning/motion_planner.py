@@ -150,14 +150,14 @@ class MotionPlanner:
         execute: bool = False,
         start_state: RobotStateMsg | None = None,
         tolerance: float = 1e-2,
-        max_velocity_scaling_factor: float = 0.5,
-        max_acceleration_scaling_factor: float = 0.5,
+        max_velocity_scaling_factor: float = 0.1,
+        max_acceleration_scaling_factor: float = 0.1,
     ) -> MoveGroup.Result:
         """
         Plan to a joint goal, and execute it if requested.
 
         :param joint_goal: mapping from joint name to target position (rad),
-            e.g. ``{'fer_joint1': 0.5, 'fer_joint4': -2.0}``. If not passing one of
+            e.g. ``{'fer_joint1': 0.1, 'fer_joint4': -2.0}``. If not passing one of
             the joints, meaning no constraint on it, the planner will decide
         :param execute: if True, plan and execute; if False, plan only
         :param start_state: RobotState msg to begin with, if None, then use current state
@@ -192,8 +192,8 @@ class MotionPlanner:
         orientation: Quaternion | None = None,
         execute: bool = False,
         start_state: RobotStateMsg | None = None,
-        max_velocity_scaling_factor: float = 0.5,
-        max_acceleration_scaling_factor: float = 0.5,
+        max_velocity_scaling_factor: float = 0.1,
+        max_acceleration_scaling_factor: float = 0.1,
     ) -> MoveGroup.Result:
         """
         Plan to an end-effector pose (position, orientation, or both), and execute if requested.
@@ -303,8 +303,8 @@ class MotionPlanner:
         name,
         start_state: RobotStateMsg | None = None,
         execute: bool = False,
-        max_velocity_scaling_factor: float = 0.5,
-        max_acceleration_scaling_factor: float = 0.5,
+        max_velocity_scaling_factor: float = 0.1,
+        max_acceleration_scaling_factor: float = 0.1,
     ) -> MoveGroup.Result:
         """
         Plan a path to a named state defined in SRDF file.

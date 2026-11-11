@@ -1,10 +1,14 @@
 <launch>
   <arg name="demo" default="true" description="launch moveit demo node as simulation, if false will talk to real robot arm"/>
+
+  <arg name="robot_ip" default="panda.robot" description="Robot hostname or IP, used when demo is false"/>
   <!-- demo mode -->
   <include file="$(find-pkg-share franka_fer_moveit_config)/launch/demo.launch.py" if="$(var demo)"/>
 
   <!-- real mode -->
-  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/moveit_rviz.launch.py" unless="$(var demo)"/>
+  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/moveit_rviz.launch.py" unless="$(var demo)">
+     <arg name="robot_ip" value="$(var robot_ip)"/>
+  </include>
 
   <node pkg="motion_planning" exec="pick_node">
     <param name="group_name" value="fer_manipulator"/>

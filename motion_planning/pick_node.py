@@ -59,7 +59,7 @@ class PickNode(Node):
                                      execute=True)
 
         # 2. Opens the gripper
-        await self.sleep(3.0)
+        await self.sleep(0.5)
         await hand.plan_joint_goal({'fer_finger_joint1': 0.04}, execute=True)
 
         # 3. Moves directly downwards until the object is between the grippers
@@ -76,7 +76,7 @@ class PickNode(Node):
         await self.sleep(0.5)
         await self.mpi.scene.attach_collision_object("object")
         postgrasp_pose_low = Pose(position=Point(x=self.object_pos[0], y=self.object_pos[1], z=self.object_pos[2] + 0.2))
-        await planner.plan_cartesian([postgrasp_pose_low], execute=True)
+        await planner.plan_cartesian([postgrasp_pose_low], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), execute=True)
 
         # 7. Moves the object to the other side of the obstacle
         await self.sleep(0.5)
@@ -86,7 +86,6 @@ class PickNode(Node):
             z=self.object_pos[2],
         )
         await planner.plan_pose_goal(postgrasp_pose_other_side, orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), execute=True)
-        await planner.plan_joint_goal({'fer_joint1': 0.5}, execute=True, tolerance=1e-4)
 
         # 8. Releases the object and detaches the rectangle
         await self.sleep(0.5)
