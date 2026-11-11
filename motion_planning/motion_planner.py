@@ -251,7 +251,7 @@ class MotionPlanner:
         )
 
     async def load_named_states(self) -> dict[str, dict[str, dict[str, float]]]:
-        """Parse xml file text retrived using get_parameters, return dict of named states and joint angles."""
+        """Parse the SRDF from get_parameters and return named states with joint angles."""
         if self.named_states_dict is not None:
             return self.named_states_dict
 
@@ -356,7 +356,8 @@ class MotionPlanner:
         :param execute: if True, plan and execute; if False, plan only
         :param max_step: max cartesian distance to jump between IK solutions on path.
         :param jump_threshold: maximum joint space jump amount, 0.0 removes threshold.
-        :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold.
+        :param revolute_jump_threshold: maximum revolute joint jump in radians,
+            0.0 removes threshold.
         :param avoid_collisions: if True, stop path at first collision.
         :param path_constraints: optional constraints to hold along path.
         :param orientation: optional quaternion orientation to be wrapped into path_constraints.
@@ -415,7 +416,8 @@ class MotionPlanner:
             )
             if execute:
                 raise RuntimeError(
-                    f'Cartesian plan failed: code={response.error_code.val}, fraction={response.fraction}'
+                    f'Cartesian plan failed: code={response.error_code.val}, '
+                    f'fraction={response.fraction}'
                 )
             return response, None
 
@@ -426,7 +428,8 @@ class MotionPlanner:
             )
             if execute:
                 raise RuntimeError(
-                    f'Cartesian plan failed: code={response.error_code.val}, fraction={response.fraction}'
+                    f'Cartesian plan failed: code={response.error_code.val}, '
+                    f'fraction={response.fraction}'
                 )
             return response, None
 

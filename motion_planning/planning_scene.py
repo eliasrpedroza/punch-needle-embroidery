@@ -60,11 +60,8 @@ class PlanningScene:
         """
         Convert a 3D position into a Pose with no rotation.
 
-        Args:
-            position (list[float]): Position [x, y, z] in meters.
-
-        Returns:
-            Pose: Pose derived from given position.
+        :param position: position [x, y, z] in meters
+        :return: Pose derived from the given position
 
         """
         pose = Pose()
@@ -79,8 +76,8 @@ class PlanningScene:
         """
         Send scene request to MoveIt.
 
-        Args:
-            scene (PlanningScene): desired new scene
+        :param scene: desired new scene (moveit_msgs PlanningScene)
+        :return: True if MoveIt successfully applies the update
 
         """
         scene_request = ApplyPlanningScene.Request(scene=scene)
@@ -92,13 +89,10 @@ class PlanningScene:
         """
         Add a box collision object to the planning scene.
 
-        Args:
-            box_id (str): ID for the collision object.
-            pose (Pose): Pose of the box relative to the base frame.
-            size (list[float]): Box dimensions [x, y, z] in meters.
-
-        Returns:
-            bool: True if MoveIt successfully applies the update.
+        :param box_id: ID for the collision object
+        :param pose: pose of the box relative to the base frame
+        :param size: box dimensions [x, y, z] in meters
+        :return: True if MoveIt successfully applies the update
 
         """
         # Begin citation [3]
@@ -125,11 +119,8 @@ class PlanningScene:
         """
         Remove a box collision object from the planning scene.
 
-        Args:
-            box_id (str): ID for the collision object.
-
-        Returns:
-            bool: True if MoveIt successfully applies the update.
+        :param box_id: ID for the collision object
+        :return: True if MoveIt successfully applies the update
 
         """
         collision_object = CollisionObject()
@@ -147,11 +138,8 @@ class PlanningScene:
         """
         Attach collision object to the end effector.
 
-        Args:
-            obj_id (str): ID for the collision object.
-
-        Returns:
-            bool: True if MoveIt successfully applies the update.
+        :param obj_id: ID for the collision object
+        :return: True if MoveIt successfully applies the update
 
         """
         collision_object = AttachedCollisionObject(
@@ -170,13 +158,10 @@ class PlanningScene:
 
     async def detach_object(self, obj_id: str):
         """
-        Detach collision object to the end effector.
+        Detach collision object from the end effector.
 
-        Args:
-            obj_id (str): ID for the collision object.
-
-        Returns:
-            bool: True if MoveIt successfully applies the update.
+        :param obj_id: ID for the collision object
+        :return: True if MoveIt successfully applies the update
 
         """
         collision_object = AttachedCollisionObject(
