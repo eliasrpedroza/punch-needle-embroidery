@@ -8,7 +8,9 @@ import time
 import unittest
 
 from control_msgs.action import FollowJointTrajectory
-from geometry_msgs.msg import Point, Pose, Quaternion
+from geometry_msgs.msg import Point
+from geometry_msgs.msg import Pose
+from geometry_msgs.msg import Quaternion
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.substitutions import PathJoinSubstitution
@@ -118,9 +120,11 @@ class TestMotionPlanner(unittest.TestCase):
         """Return True once move_group's robot state matches the controller's joint states."""
         if self.controller_js is None:
             return False
-        future = self.scene_client.call_async(GetPlanningScene.Request(
-            components=PlanningSceneComponents(components=PlanningSceneComponents.ROBOT_STATE)
-        ))
+        future = self.scene_client.call_async(
+            GetPlanningScene.Request(
+                components=PlanningSceneComponents(components=PlanningSceneComponents.ROBOT_STATE)
+            )
+        )
         self.executor.spin_until_future_complete(future, timeout_sec=2.0)
         if not future.done() or future.result() is None:
             return False
@@ -142,9 +146,7 @@ class TestMotionPlanner(unittest.TestCase):
     def test_pose_reached(self):
         """Plan and execute to a pose, then check the end-effector is at that pose."""
         target = Point(x=0.4, y=0.1, z=0.4)
-        result = self.run_async(
-            self.mpi.planner.plan_pose_goal(target, DOWN, execute=True), 60.0
-        )
+        result = self.run_async(self.mpi.planner.plan_pose_goal(target, DOWN, execute=True), 60.0)
         assert result.error_code.val == MoveItErrorCodes.SUCCESS, (
             f'planning failed: error_code={result.error_code.val}'
         )
@@ -163,8 +165,8 @@ class TestMotionPlanner(unittest.TestCase):
         q = pose.orientation
         dot = abs(q.x * DOWN.x + q.y * DOWN.y + q.z * DOWN.z + q.w * DOWN.w)
         assert dot > 0.999, f'orientation {q} does not match {DOWN}'
-    # END_CITATION
 
+    # END_CITATION
 
     # Begin Citation [6]
     def test_plan_into_obstacle_fails(self):
@@ -178,18 +180,14 @@ class TestMotionPlanner(unittest.TestCase):
         # Add obstacle
         try:
             added = self.run_async(
-                self.mpi.scene.add_box(
-                    'object1', obstacle_pose, [0.2, 0.2, 0.2]
-                ),
+                self.mpi.scene.add_box('object1', obstacle_pose, [0.2, 0.2, 0.2]),
                 10.0,
             )
             assert added, 'Failed to add obstacle'
 
             # Try planning into obstacle
             result = self.run_async(
-                self.mpi.planner.plan_pose_goal(
-                    target, DOWN, execute=False
-                ),
+                self.mpi.planner.plan_pose_goal(target, DOWN, execute=False),
                 60.0,
             )
 
@@ -204,6 +202,5 @@ class TestMotionPlanner(unittest.TestCase):
                 10.0,
             )
             assert removed, 'Failed to remove obstacle'
-    # End Citation [6]
 
-  
+    # End Citation [6]

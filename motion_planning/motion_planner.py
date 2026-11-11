@@ -1,5 +1,7 @@
 """MotionPlanner: plans and executes motions through MoveIt's move_group."""
 
+import xml.etree.ElementTree as ET
+
 from geometry_msgs.msg import Point
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import Quaternion
@@ -22,7 +24,6 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import Header
-import xml.etree.ElementTree as ET
 
 
 class MotionPlanner:
@@ -253,7 +254,7 @@ class MotionPlanner:
         """Parse xml file text retrived using get_parameters, return dict of named states and joint angles."""
         if self.named_states_dict is not None:
             return self.named_states_dict
-        
+
         # dict strucure is {group name, {group_state, {joint_name, joint_angle}}}
         named_states_dict: dict[str, dict[str, dict[str, float]]] = {}
 
@@ -267,7 +268,9 @@ class MotionPlanner:
 
         value = response.values[0]
         if value.type != ParameterType.PARAMETER_STRING:
-            raise RuntimeError('robot_description_semantic parameter does not exist for move_group')
+            raise RuntimeError(
+                'robot_description_semantic parameter does not exist for move_group'
+            )
         srdf_string = value.string_value
 
         # ai citation for using ET
@@ -293,14 +296,11 @@ class MotionPlanner:
                 named_states_dict[group_name][state_name] = joint_positions
 
         except ET.ParseError as err:
-            self.node.get_logger().warning(
-                f'Failed to parse srdf xml: {err}'
-            )
+            self.node.get_logger().warning(f'Failed to parse srdf xml: {err}')
             raise RuntimeError('SRDF xml unable to be parsed')
 
         self.named_states_dict = named_states_dict
         return named_states_dict
-        
 
     async def plan_named_goal(
         self,
@@ -320,7 +320,7 @@ class MotionPlanner:
             franka's max capability.
         :return: result of plan_joint_goal based on joint dictionary inputs.
         """
-        full_dict = (await self.load_named_states())
+        full_dict = await self.load_named_states()
         states = full_dict.get(self.group_name, {})
 
         if name not in states:
@@ -330,9 +330,9 @@ class MotionPlanner:
             joint_goal=states[name],
             execute=execute,
             max_velocity_scaling_factor=max_velocity_scaling_factor,
-            max_acceleration_scaling_factor=max_acceleration_scaling_factor
+            max_acceleration_scaling_factor=max_acceleration_scaling_factor,
         )
-        
+
         return result
 
     async def plan_cartesian(
@@ -341,14 +341,13 @@ class MotionPlanner:
         execute: bool = False,
         max_step: float = 0.01,
         jump_threshold: float = 5.0,
-        revolute_jump_threshold = 0.0,
-        avoid_collisions = True,
+        revolute_jump_threshold=0.0,
+        avoid_collisions=True,
         path_constraints: Constraints | None = None,
         orientation: Quaternion | None = None,
-        min_fraction = 1.0,
+        min_fraction=1.0,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
-
     ) -> tuple[GetCartesianPath.Response, ExecuteTrajectory.Result | None]:
         """
         Plan a cartesian coordinate path for end effector, and execute if requested.
@@ -357,7 +356,7 @@ class MotionPlanner:
         :param execute: if True, plan and execute; if False, plan only
         :param max_step: max cartesian distance to jump between IK solutions on path.
         :param jump_threshold: maximum joint space jump amount, 0.0 removes threshold.
-        :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold. 
+        :param revolute_jump_threshold: maximum revolute joint jump in radians, 0.0 removes threshold.
         :param avoid_collisions: if True, stop path at first collision.
         :param path_constraints: optional constraints to hold along path.
         :param orientation: optional quaternion orientation to be wrapped into path_constraints.
@@ -373,14 +372,16 @@ class MotionPlanner:
         # Mandatory inputs: size > 0 waypoints, group_name, start_state
         # Also confirm service is availible
         if not waypoints:
-            raise RuntimeError('No waypoints passed') # break and log an error in the call
+            raise RuntimeError('No waypoints passed')  # break and log an error in the call
         if not self.group_name:
-            raise RuntimeError('No group_name specified') # break and log an error in the call
+            raise RuntimeError('No group_name specified')  # break and log an error in the call
         if not self.base_frame:
-            raise RuntimeError('No base_frame specified') # confirm we have a valid base frame for header
+            raise RuntimeError(
+                'No base_frame specified'
+            )  # confirm we have a valid base frame for header
         if orientation is not None:
             waypoints = [Pose(position=wp.position, orientation=orientation) for wp in waypoints]
-        
+
         # Confirm service is availible (AI citation)
         if not self._cartesian_client.service_is_ready():
             self.node.get_logger().warning('compute_cartesian_path not ready')
@@ -405,7 +406,7 @@ class MotionPlanner:
             request.path_constraints = path_constraints
 
         # Call service with fully built request
-        response = (await self._cartesian_client.call_async(request))
+        response = await self._cartesian_client.call_async(request)
 
         # Check result validity
         if response.error_code.val != MoveItErrorCodes.SUCCESS:

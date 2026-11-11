@@ -5,11 +5,11 @@ from geometry_msgs.msg import Pose
 from geometry_msgs.msg import Quaternion
 from motion_planning.motion_planning_interface import MotionPlanningInterface
 import rclpy
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_srvs.srv import Empty
 from rclpy.task import Future
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from std_srvs.srv import Empty
 
 
 class PickNode(Node):
@@ -91,7 +91,7 @@ class PickNode(Node):
             grasp_force=self.grasp_force,
         )
 
-        # 5. Lifts the object slightly off the table, Attaches a rectangle (roughly corresponding to the size of the object) to the end-effector
+        # 5. Lifts the object slightly off the table, Attaches a rectangle to the end-effector
         await self.sleep(0.5)
         await self.mpi.scene.attach_collision_object('object')
         postgrasp_pose_low = Pose(
