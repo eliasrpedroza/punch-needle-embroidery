@@ -346,6 +346,8 @@ class MotionPlanner:
         path_constraints: Constraints | None = None,
         orientation: Quaternion | None = None,
         min_fraction = 1.0,
+        max_velocity_scaling_factor: float = 0.1,
+        max_acceleration_scaling_factor: float = 0.1,
 
     ) -> tuple[GetCartesianPath.Response, ExecuteTrajectory.Result | None]:
         """
@@ -361,6 +363,10 @@ class MotionPlanner:
         :param path_constraints: optional constraints to hold along path.
         :param orientation: optional quaternion orientation to be wrapped into path_constraints.
         :param min_fraction: optional, specifies the fraction of full path that defines success.
+        :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
+            franka's max capability.
+        :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
+            franka's max capability.
         :return: GetCartesianPath.Response, execution result or None if not executed
         """
         # Include Header, group_name, link_name
@@ -397,6 +403,8 @@ class MotionPlanner:
         request.jump_threshold = jump_threshold
         request.revolute_jump_threshold = revolute_jump_threshold
         request.avoid_collisions = avoid_collisions
+        request.max_velocity_scaling_factor = max_velocity_scaling_factor
+        request.max_acceleration_scaling_factor = max_acceleration_scaling_factor
         if path_constraints is not None:
             request.path_constraints = path_constraints
 
