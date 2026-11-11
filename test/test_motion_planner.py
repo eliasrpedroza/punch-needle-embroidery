@@ -8,8 +8,7 @@ import time
 import unittest
 
 from control_msgs.action import FollowJointTrajectory
-from geometry_msgs.msg import Point
-from geometry_msgs.msg import Quaternion
+from geometry_msgs.msg import Point, Pose, Quaternion
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.substitutions import PathJoinSubstitution
@@ -166,9 +165,18 @@ class TestMotionPlanner(unittest.TestCase):
         assert dot > 0.999, f'orientation {q} does not match {DOWN}'
     # END_CITATION
 
-    @unittest.skip('needs PlanningScene to add a box')
     def test_plan_into_obstacle_fails(self):
         """Add a box to the scene, plan into it, and check that planning fails."""
+
+        target = Point(x=0.4, y=0.1, z=0.4)
+
+        # Create obstacle pose
+        obstacle_pose = Pose()
+        obstacle_pose.position = target
+        obstacle_pose.orientation.w = 1.0
+
+        # Add collision object
+        self.run_async(self.mpi.scene.add_box('object1', obstacle_pose, [0.2, 0.2, 0.2]), 10.0)
         # TODO: add a box at the target with self.mpi.scene, then:
         # result = self.run_async(
         #     self.mpi.planner.plan_pose_goal(<point inside box>, DOWN), 60.0)
