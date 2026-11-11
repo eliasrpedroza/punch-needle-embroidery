@@ -109,9 +109,19 @@ class PickNode(Node):
 
         # 8. Releases the object and detaches the rectangle
         await self.sleep(0.5)
-        await self.mpi.scene.detach_object("object")
+        # open first while the object is still attached (fingers are touch_links), then detach;
+        # detaching first makes the object a world obstacle between the fingers
         await hand.plan_joint_goal({'fer_finger_joint1': 0.034}, execute=True, tolerance=1e-4,
                                    start_state=self.finger_start_state())
+        await self.mpi.scene.detach_object("object")
+
+        # retreat straight up before planning elsewhere, the open fingers still surround the object
+        retreat = Pose(
+            position=Point(x=self.object_pos[0], y=-self.object_pos[1], z=self.object_pos[2] + 0.1)
+        )
+        await planner.plan_cartesian(
+            [retreat], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), execute=True
+        )
 
         # 9. Go back to ready pose
         await self.sleep(0.5)
