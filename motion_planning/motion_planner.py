@@ -13,7 +13,6 @@ from moveit_msgs.msg import MoveItErrorCodes
 from moveit_msgs.msg import OrientationConstraint
 from moveit_msgs.msg import PlanningOptions
 from moveit_msgs.msg import PositionConstraint
-from moveit_msgs.msg import RobotState as RobotStateMsg  # not THE RobotState
 from moveit_msgs.msg import RobotTrajectory
 from moveit_msgs.srv import GetCartesianPath
 from rcl_interfaces.msg import ParameterType
@@ -35,6 +34,7 @@ class MotionPlanner:
         group_name='fer_manipulator',
         base_frame='fer_link0',
         ee_link='fer_hand_tcp',
+        robot_state=None,
     ):
         """
         Create action and service clients with given UserNode for motion planning.
@@ -43,8 +43,10 @@ class MotionPlanner:
         :param group_name: name of the planning group, here we use 'fer_manipulator'
         :param base_frame: the base frame of franka arm
         :param ee_link: the end-effector frame of the franka arm
+        :param robot_state: current robot state used for planning
         """
         self.node = node
+        self.robot_state = robot_state
 
         self._move_client = ActionClient(
             node, MoveGroup, 'move_action', callback_group=MutuallyExclusiveCallbackGroup()
@@ -82,7 +84,7 @@ class MotionPlanner:
         max_acceleration_scaling_factor: float,
         num_planning_attempts: int = 5,
         allowed_planning_time: float = 5.0,
-        start_state=None,
+        grasp_force=None,
     ) -> MoveGroup.Result:
         """
         Build a MotionPlanRequest, send it to /move_action, and wait for the result.
@@ -97,12 +99,11 @@ class MotionPlanner:
         :param num_planning_attempts: number of times the planner attempts,
             the shortest solution is kept
         :param allowed_planning_time: timeout in seconds for each planning attempt
-        :param start_state: RobotState msg to begin with, if None, then use current state
         :return: result of MoveGroup action, check error_code.val for success
         """
         request = MotionPlanRequest(
             group_name=self.group_name,
-            start_state=start_state if start_state is not None else RobotStateMsg(is_diff=True),
+            start_state=self.robot_state.planning_state(),
             goal_constraints=goal_constraints,
             num_planning_attempts=num_planning_attempts,
             allowed_planning_time=allowed_planning_time,
@@ -112,7 +113,7 @@ class MotionPlanner:
 
         goal_action = MoveGroup.Goal(
             request=request,
-            planning_options=PlanningOptions(plan_only=not execute),
+            planning_options=PlanningOptions(plan_only=True),
         )
         handle = await self._move_client.send_goal_async(goal_action)
 
@@ -123,7 +124,16 @@ class MotionPlanner:
 
         # planning may still fail even if result returned
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
+            if execute:
+                raise RuntimeError(f'Planning failed: code={result.error_code.val}')
             self.node.get_logger().warning(f'MoveGroup failed: error_code={result.error_code.val}')
+        # BEGIN_CITATION [10]
+        elif execute:
+            if grasp_force is not None:
+                trajectory = result.planned_trajectory.joint_trajectory
+                trajectory.points[-1].effort = [grasp_force] * len(trajectory.joint_names)
+            await self.exec_plan(result.planned_trajectory)
+        # END_CITATION
         return result
 
     async def exec_plan(self, traj: RobotTrajectory) -> ExecuteTrajectory.Result:
@@ -139,17 +149,15 @@ class MotionPlanner:
 
         # execution may still fail, e.g. trajectory start is far from current state
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
-            self.node.get_logger().warning(
-                f'ExecuteTrajectory failed: error_code={result.error_code.val}'
-            )
+            raise RuntimeError(f'Execution failed: code={result.error_code.val}')
         return result
 
     async def plan_joint_goal(
         self,
         joint_goal: dict[str, float],
         execute: bool = False,
-        start_state: RobotStateMsg | None = None,
         tolerance: float = 1e-2,
+        grasp_force: float | None = None,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
     ) -> MoveGroup.Result:
@@ -160,7 +168,6 @@ class MotionPlanner:
             e.g. ``{'fer_joint1': 0.1, 'fer_joint4': -2.0}``. If not passing one of
             the joints, meaning no constraint on it, the planner will decide
         :param execute: if True, plan and execute; if False, plan only
-        :param start_state: RobotState msg to begin with, if None, then use current state
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
             franka's max capability
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
@@ -183,7 +190,7 @@ class MotionPlanner:
             execute=execute,
             max_velocity_scaling_factor=max_velocity_scaling_factor,
             max_acceleration_scaling_factor=max_acceleration_scaling_factor,
-            start_state=start_state,
+            grasp_force=grasp_force,
         )
 
     async def plan_pose_goal(
@@ -191,7 +198,6 @@ class MotionPlanner:
         position: Point | None = None,
         orientation: Quaternion | None = None,
         execute: bool = False,
-        start_state: RobotStateMsg | None = None,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
     ) -> MoveGroup.Result:
@@ -202,7 +208,6 @@ class MotionPlanner:
         :param orientation: target orientation of ee_link in base_frame, if None,
             then any orientation
         :param execute: if True, plan and execute; if False, plan only
-        :param start_state: RobotState msg to begin with, if None, then use current state
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
             franka's max capability
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
@@ -242,7 +247,6 @@ class MotionPlanner:
             execute=execute,
             max_velocity_scaling_factor=max_velocity_scaling_factor,
             max_acceleration_scaling_factor=max_acceleration_scaling_factor,
-            start_state=start_state,
         )
 
     async def load_named_states(self) -> dict[str, dict[str, dict[str, float]]]:
@@ -301,7 +305,6 @@ class MotionPlanner:
     async def plan_named_goal(
         self,
         name,
-        start_state: RobotStateMsg | None = None,
         execute: bool = False,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
@@ -310,7 +313,6 @@ class MotionPlanner:
         Plan a path to a named state defined in SRDF file.
 
         :param name: name of goal position for movement.
-        :param start_state: RobotState msg to begin with. If None, use current state.
         :param execute: if True, plan and execute; if False, plan only.
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
             franka's max capability.
@@ -327,7 +329,6 @@ class MotionPlanner:
         result = await self.plan_joint_goal(
             joint_goal=states[name],
             execute=execute,
-            start_state=start_state,
             max_velocity_scaling_factor=max_velocity_scaling_factor,
             max_acceleration_scaling_factor=max_acceleration_scaling_factor
         )
@@ -337,7 +338,6 @@ class MotionPlanner:
     async def plan_cartesian(
         self,
         waypoints: list[Pose],
-        start_state: RobotStateMsg | None = None,
         execute: bool = False,
         max_step: float = 0.01,
         jump_threshold: float = 5.0,
@@ -354,7 +354,6 @@ class MotionPlanner:
         Plan a cartesian coordinate path for end effector, and execute if requested.
 
         :param waypoints: Pose points on cartesian path visited in order.
-        :param start_state: RobotState msg to begin with. If None, use current state.
         :param execute: if True, plan and execute; if False, plan only
         :param max_step: max cartesian distance to jump between IK solutions on path.
         :param jump_threshold: maximum joint space jump amount, 0.0 removes threshold.
@@ -379,9 +378,6 @@ class MotionPlanner:
             raise RuntimeError('No group_name specified') # break and log an error in the call
         if not self.base_frame:
             raise RuntimeError('No base_frame specified') # confirm we have a valid base frame for header
-        if start_state is None:
-            # set it to current state before continuing, no error
-            start_state = RobotStateMsg(is_diff=True)
         if orientation is not None:
             waypoints = [Pose(position=wp.position, orientation=orientation) for wp in waypoints]
         
@@ -396,7 +392,7 @@ class MotionPlanner:
         # Using dot variable setting to avoid name collisions
         request.header.frame_id = self.base_frame
         request.group_name = self.group_name
-        request.start_state = start_state
+        request.start_state = self.robot_state.planning_state()
         request.link_name = self.ee_link
         request.waypoints = waypoints
         request.max_step = max_step
@@ -416,6 +412,10 @@ class MotionPlanner:
             self.node.get_logger().warning(
                 f'Cartesian Planning failed: error_code={response.error_code.val}'
             )
+            if execute:
+                raise RuntimeError(
+                    f'Cartesian plan failed: code={response.error_code.val}, fraction={response.fraction}'
+                )
             return response, None
 
         # full path planning can still be unsuccessful without an error code (fraction < 1.0)
@@ -423,6 +423,10 @@ class MotionPlanner:
             self.node.get_logger().warning(
                 f'Cartesian path stopped at {100 * response.fraction:.2f}% of path completion'
             )
+            if execute:
+                raise RuntimeError(
+                    f'Cartesian plan failed: code={response.error_code.val}, fraction={response.fraction}'
+                )
             return response, None
 
         result_exec_plan = None
