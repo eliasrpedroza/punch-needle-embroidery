@@ -44,7 +44,11 @@ class RobotState:
 
         # Subscribers ----------------------------------------------------------
         self._joint_states_sub = self.node.create_subscription(
-            JointState, 'joint_states', self._jointstate_cb, 10
+            JointState,
+            'joint_states',
+            self._jointstate_cb,
+            10,
+            callback_group=MutuallyExclusiveCallbackGroup(),
         )
 
         # TFs -------------------------------------------------------------------
@@ -65,6 +69,19 @@ class RobotState:
     def get_joint_state(self) -> JointState | None:
         """Get joint state, if None, returns None."""
         return self._joint_state
+
+    def planning_state(self) -> RobotStateMsg:
+        """Correct small negative readings from the closed gripper for planning."""
+        if self._joint_state is None:
+            raise RuntimeError('Current joint state is unavailable')
+        fingers = ['fer_finger_joint1', 'fer_finger_joint2']
+        positions = dict(zip(self._joint_state.name, self._joint_state.position))
+        return RobotStateMsg(
+            is_diff=True,
+            joint_state=JointState(
+                name=fingers, position=[min(max(positions[name], 0.0), 0.04) for name in fingers]
+            ),
+        )
 
     def get_ee_pose(self) -> Pose | None:
         """Get end effector pose from TF listener, if TransformException, returns None."""
