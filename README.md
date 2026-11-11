@@ -34,3 +34,8 @@ Then trigger the pick service as above.
 
 ## Git
 Follow the [Simple Git Workflow](https://nu-msr.github.io/hackathon/git_intro.html#simple-git-workflow).
+
+## Video of Live Demo
+https://github.com/user-attachments/assets/8bd8fb3b-ba2a-4a03-bf88-28289c54d13d
+
+## Video of Simulation

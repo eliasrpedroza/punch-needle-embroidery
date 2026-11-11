@@ -15,3 +15,5 @@
 
 [5] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used on: 11/10/2026.
     Following the Simple Git Workflow. Hint on getting MoveIt to render the scene (table, object, and obstacle).
+
+[6] ChatGPT. OpenAI. Used on: 11/10/2026. Used to write test_plan_into_obstacle_fails().
