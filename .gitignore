@@ -8,3 +8,6 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+docs_build/
+docs_output/
+cross_reference/

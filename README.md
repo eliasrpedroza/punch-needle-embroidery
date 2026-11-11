@@ -2,6 +2,11 @@
 
 ME495 HW3 Part II, Group 4.
 
+## Authors
+```
+Phillip Crumm, Shengyang (Simon) Wang, Oliver Sterling-Angus, Elias Pedroza
+```
+
 ## Setup
 ```
 mkdir -p ~/hw3_ws/src && cd ~/hw3_ws/src
