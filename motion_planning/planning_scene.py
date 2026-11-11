@@ -11,11 +11,13 @@ from shape_msgs.msg import SolidPrimitive
 
 from moveit_msgs.msg import (
     CollisionObject,
+    AllowedCollisionEntry,
+    PlanningSceneComponents,
     AttachedCollisionObject,
     PlanningScene as PlanningSceneMsg,
 )
 
-from moveit_msgs.srv import ApplyPlanningScene
+from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene
 
 class PlanningScene:
     """Manage collision objects and attached objects."""
@@ -48,6 +50,9 @@ class PlanningScene:
 
         # Clients ---------------------------------------------
         self.scene_client = self.node.create_client(ApplyPlanningScene, '/apply_planning_scene', callback_group=MutuallyExclusiveCallbackGroup())
+        self.get_scene_client = self.node.create_client(
+            GetPlanningScene, '/get_planning_scene',
+            callback_group=MutuallyExclusiveCallbackGroup())
 
     def position_to_pose(self, position: list[float]) -> Pose:
 
@@ -184,6 +189,29 @@ class PlanningScene:
         scene.robot_state.attached_collision_objects.append(collision_object)
 
         return await self.send_scene_request(scene)
+
+    # BEGIN_CITATION [9]
+    async def allow_finger_contact(self, allowed=True):
+        """Allow grasp contact only between the target object and finger links."""
+        request = GetPlanningScene.Request()
+        request.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
+        current = await self.get_scene_client.call_async(request)
+        matrix = current.scene.allowed_collision_matrix
+        for name in ['object', 'fer_leftfinger', 'fer_rightfinger']:
+            if name not in matrix.entry_names:
+                matrix.entry_names.append(name)
+                for row in matrix.entry_values:
+                    row.enabled.append(False)
+                matrix.entry_values.append(AllowedCollisionEntry(
+                    enabled=[False] * len(matrix.entry_names)))
+        obj = matrix.entry_names.index('object')
+        for name in ['fer_leftfinger', 'fer_rightfinger']:
+            finger = matrix.entry_names.index(name)
+            matrix.entry_values[obj].enabled[finger] = allowed
+            matrix.entry_values[finger].enabled[obj] = allowed
+        scene = PlanningSceneMsg(is_diff=True, allowed_collision_matrix=matrix)
+        return await self.send_scene_request(scene)
+    # END_CITATION
 
     async def load_scene(self):
         """
