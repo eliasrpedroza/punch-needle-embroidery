@@ -165,19 +165,45 @@ class TestMotionPlanner(unittest.TestCase):
         assert dot > 0.999, f'orientation {q} does not match {DOWN}'
     # END_CITATION
 
-    def test_plan_into_obstacle_fails(self):
-        """Add a box to the scene, plan into it, and check that planning fails."""
 
+    # Begin Citation [6]
+    def test_plan_into_obstacle_fails(self):
+        """Add a box to the scene and verify that planning into it fails."""
         target = Point(x=0.4, y=0.1, z=0.4)
 
-        # Create obstacle pose
         obstacle_pose = Pose()
         obstacle_pose.position = target
         obstacle_pose.orientation.w = 1.0
 
-        # Add collision object
-        self.run_async(self.mpi.scene.add_box('object1', obstacle_pose, [0.2, 0.2, 0.2]), 10.0)
-        # TODO: add a box at the target with self.mpi.scene, then:
-        # result = self.run_async(
-        #     self.mpi.planner.plan_pose_goal(<point inside box>, DOWN), 60.0)
-        # assert result.error_code.val != MoveItErrorCodes.SUCCESS
+        # Add obstacle
+        try:
+            added = self.run_async(
+                self.mpi.scene.add_box(
+                    'object1', obstacle_pose, [0.2, 0.2, 0.2]
+                ),
+                10.0,
+            )
+            assert added, 'Failed to add obstacle'
+
+            # Try planning into obstacle
+            result = self.run_async(
+                self.mpi.planner.plan_pose_goal(
+                    target, DOWN, execute=False
+                ),
+                60.0,
+            )
+
+            assert result.error_code.val != MoveItErrorCodes.SUCCESS, (
+                'Planning unexpectedly succeeded through obstacle'
+            )
+
+        finally:
+            # Remove obstacle, even if the test fails
+            removed = self.run_async(
+                self.mpi.scene.remove_box('object1'),
+                10.0,
+            )
+            assert removed, 'Failed to remove obstacle'
+    # End Citation [6]
+
+  
