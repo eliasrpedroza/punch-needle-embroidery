@@ -33,9 +33,29 @@ class MotionPlanningInterface:
         :param ee_link: end-effector link whose pose is planned for and reported
         :param hand_group: MoveIt planning group for the gripper fingers
         """
-        # Pass ee_link to every component so none falls back to its own default.
-        self.planner = MotionPlanner(node, group_name, base_frame, ee_link=ee_link)
-        self.robot_state = RobotState(node, group_name, base_frame, ee_link=ee_link)
-        # PlanningScene names its end-effector argument ee_frame.
+
+        # Create the robot state first
+        self.robot_state = RobotState(
+            node, group_name, base_frame, ee_link=ee_link
+        )
+
+        # Give the planner access to the robot state
+        self.planner = MotionPlanner(
+            node,
+            group_name,
+            base_frame,
+            ee_link=ee_link,
+            robot_state=self.robot_state,
+        )
+
+        # Create the hand planner
+        self.hand = MotionPlanner(
+            node,
+            hand_group,
+            base_frame,
+            ee_link=ee_link,
+            robot_state=self.robot_state,
+        )
+
+        # Create the planning scene
         self.scene = PlanningScene(node, base_frame, ee_frame=ee_link)
-        self.hand = MotionPlanner(node, hand_group, base_frame, ee_link=ee_link)

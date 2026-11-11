@@ -69,8 +69,25 @@ class TestMotionPlanner(unittest.TestCase):
     def setUp(self):
         """Run before every test."""
         # so before every test, we create a new node with the interface on it
+        # self.node = rclpy.create_node('test_motion_planner_node')
+        # self.mpi = MotionPlanningInterface(self.node)
         self.node = rclpy.create_node('test_motion_planner_node')
+
+        # Declare scene parameters for the test
+        self.node.declare_parameters(
+            namespace='',
+            parameters=[
+                ('obstacle.position', [0.36, 0.0, 0.20]),
+                ('obstacle.size', [0.2, 0.2, 0.3]),
+                ('object.position', [0.37, 0.28, 0.07]),
+                ('object.size', [0.04, 0.04, 0.04]),
+                ('table.position', [0.0, 0.0, 0.0]),
+                ('table.size', [0.1, 0.6, 0.1]),
+            ],
+        )
+
         self.mpi = MotionPlanningInterface(self.node)
+        self.mpi.planner.robot_state = self.mpi.robot_state
         self.executor = SingleThreadedExecutor()
         self.executor.add_node(self.node)
 
