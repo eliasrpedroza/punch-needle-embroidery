@@ -30,9 +30,9 @@ class RobotState:
     def __init__(
         self,
         node: Node,
-        group_name='fer_manipulator',
-        base_frame='fer_link0',
-        ee_link='fer_hand_tcp',
+        group_name='ur_manipulator',
+        base_frame='base_link',
+        ee_link='gripper_tcp',
     ):
 
         # Variables -----------------------------------------------------------
@@ -71,17 +71,10 @@ class RobotState:
         return self._joint_state
 
     def planning_state(self) -> RobotStateMsg:
-        """Correct small negative readings from the closed gripper for planning."""
+        """Start planning from the current state that move_group already tracks."""
         if self._joint_state is None:
             raise RuntimeError('Current joint state is unavailable')
-        fingers = ['fer_finger_joint1', 'fer_finger_joint2']
-        positions = dict(zip(self._joint_state.name, self._joint_state.position))
-        return RobotStateMsg(
-            is_diff=True,
-            joint_state=JointState(
-                name=fingers, position=[min(max(positions[name], 0.0), 0.04) for name in fingers]
-            ),
-        )
+        return RobotStateMsg(is_diff=True)
 
     def get_ee_pose(self) -> Pose | None:
         """Get end effector pose from TF listener, if TransformException, returns None."""
@@ -120,7 +113,10 @@ class RobotState:
         if self._joint_state is None:
             return None
 
+        # Seed with the current joints; is_diff keeps attached objects for collision checking
+        ik_request.ik_request.robot_state.is_diff = True
         ik_request.ik_request.robot_state.joint_state = self._joint_state
+        ik_request.ik_request.avoid_collisions = True
 
         response = await self._ik_client.call_async(ik_request)
 

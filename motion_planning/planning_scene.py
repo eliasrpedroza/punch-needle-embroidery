@@ -14,33 +14,39 @@ from moveit_msgs.srv import GetPlanningScene
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from shape_msgs.msg import SolidPrimitive
 
+# Robotiq 2F-85 links allowed to touch the grasped object
+ROBOTIQ_LINKS = [
+    'robotiq_85_base_link',
+    'robotiq_85_left_knuckle_link',
+    'robotiq_85_right_knuckle_link',
+    'robotiq_85_left_finger_link',
+    'robotiq_85_right_finger_link',
+    'robotiq_85_left_inner_knuckle_link',
+    'robotiq_85_right_inner_knuckle_link',
+    'robotiq_85_left_finger_tip_link',
+    'robotiq_85_right_finger_tip_link',
+]
+
 
 class PlanningScene:
     """Manage collision objects and attached objects."""
 
-    def __init__(self, node, base_frame='fer_link0', ee_frame='fer_hand_tcp'):
+    def __init__(
+        self, node, base_frame='base_link', ee_frame='gripper_tcp', finger_links=ROBOTIQ_LINKS
+    ):
 
         # Variables --------------------------------------------
 
         self.node = node
         self.base_frame = base_frame
         self.ee_frame = ee_frame
+        self.finger_links = list(finger_links)
 
-        # Obstacle
-        # self.node.declare_parameter('obstacle.position', [0.36, 0.0, 0.20])
-        # self.node.declare_parameter('obstacle.size', [0.2, 0.2, 0.3])
+        # Box parameters, declared by the user's node (see pick_node)
         self.obstacle_pos = self.node.get_parameter('obstacle.position').value
         self.obstacle_size = self.node.get_parameter('obstacle.size').value
-
-        # Object
-        # self.node.declare_parameter('object.position', [0.37, 0.28, 0.07])
-        # self.node.declare_parameter('object.size', [0.04, 0.04, 0.04])
         self.object_pos = self.node.get_parameter('object.position').value
         self.object_size = self.node.get_parameter('object.size').value
-
-        # Table
-        # self.node.declare_parameter('table.position', [0.0, 0.0, 0.0])
-        # self.node.declare_parameter('table.size', [0.1, 0.6, 0.1])
         self.table_pos = self.node.get_parameter('table.position').value
         self.table_size = self.node.get_parameter('table.size').value
 
@@ -147,7 +153,7 @@ class PlanningScene:
         )
 
         collision_object.link_name = self.ee_frame
-        collision_object.touch_links = ['fer_hand', 'fer_leftfinger', 'fer_rightfinger']
+        collision_object.touch_links = self.finger_links
 
         scene = PlanningSceneMsg()
         scene.is_diff = True
@@ -184,7 +190,7 @@ class PlanningScene:
         request.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
         current = await self.get_scene_client.call_async(request)
         matrix = current.scene.allowed_collision_matrix
-        for name in ['object', 'fer_leftfinger', 'fer_rightfinger']:
+        for name in ['object', *self.finger_links]:
             if name not in matrix.entry_names:
                 matrix.entry_names.append(name)
                 for row in matrix.entry_values:
@@ -193,7 +199,7 @@ class PlanningScene:
                     AllowedCollisionEntry(enabled=[False] * len(matrix.entry_names))
                 )
         obj = matrix.entry_names.index('object')
-        for name in ['fer_leftfinger', 'fer_rightfinger']:
+        for name in self.finger_links:
             finger = matrix.entry_names.index(name)
             matrix.entry_values[obj].enabled[finger] = allowed
             matrix.entry_values[finger].enabled[obj] = allowed

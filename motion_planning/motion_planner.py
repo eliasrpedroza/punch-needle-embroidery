@@ -32,18 +32,18 @@ class MotionPlanner:
     def __init__(
         self,
         node: Node,
-        group_name='fer_manipulator',
-        base_frame='fer_link0',
-        ee_link='fer_hand_tcp',
+        group_name='ur_manipulator',
+        base_frame='base_link',
+        ee_link='gripper_tcp',
         robot_state=None,
     ):
         """
         Create action and service clients with given UserNode for motion planning.
 
         :param node: ROS UserNode
-        :param group_name: name of the planning group, here we use 'fer_manipulator'
-        :param base_frame: the base frame of franka arm
-        :param ee_link: the end-effector frame of the franka arm
+        :param group_name: name of the planning group, e.g. 'ur_manipulator'
+        :param base_frame: the base frame of the arm
+        :param ee_link: the end-effector frame of the arm
         :param robot_state: current robot state used for planning
         """
         self.node = node
@@ -85,8 +85,6 @@ class MotionPlanner:
         max_acceleration_scaling_factor: float,
         num_planning_attempts: int = 5,
         allowed_planning_time: float = 5.0,
-        grasp_force=None,
-        allow_timeout: bool = False,
     ) -> MoveGroup.Result:
         """
         Build a MotionPlanRequest, send it to /move_action, and wait for the result.
@@ -95,13 +93,12 @@ class MotionPlanner:
             satisfying any one of them reaches the goal
         :param execute: if True, plan and execute; if False, plan only
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
-            franka's max capability
+            the robot's max capability
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
-            franka's max capability
+            the robot's max capability
         :param num_planning_attempts: number of times the planner attempts,
             the shortest solution is kept
         :param allowed_planning_time: timeout in seconds for each planning attempt
-        :param allow_timeout: if True, an execution timeout is logged instead of raised
         :return: result of MoveGroup action, check error_code.val for success
         """
         request = MotionPlanRequest(
@@ -130,24 +127,15 @@ class MotionPlanner:
             if execute:
                 raise RuntimeError(f'Planning failed: code={result.error_code.val}')
             self.node.get_logger().warning(f'MoveGroup failed: error_code={result.error_code.val}')
-        # BEGIN_CITATION [10]
         elif execute:
-            if grasp_force is not None:
-                trajectory = result.planned_trajectory.joint_trajectory
-                trajectory.points[-1].effort = [grasp_force] * len(trajectory.joint_names)
-            await self.exec_plan(result.planned_trajectory, allow_timeout=allow_timeout)
-        # END_CITATION
+            await self.exec_plan(result.planned_trajectory)
         return result
 
-    async def exec_plan(
-        self, traj: RobotTrajectory, allow_timeout: bool = False
-    ) -> ExecuteTrajectory.Result:
+    async def exec_plan(self, traj: RobotTrajectory) -> ExecuteTrajectory.Result:
         """
         Execute RobotTrajectory that has been planned.
 
         :param traj: RobotTrajectory computed by a planning function
-        :param allow_timeout: if True, TIMED_OUT is logged instead of raised, e.g. when
-            the fingers are blocked by the grasped object and can never reach the goal
         :return: result of ExecuteTrajectory action, check error_code.val for success
         """
         goal_action = ExecuteTrajectory.Goal(trajectory=traj)
@@ -156,9 +144,6 @@ class MotionPlanner:
 
         # execution may still fail, e.g. trajectory start is far from current state
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
-            if allow_timeout and result.error_code.val == MoveItErrorCodes.TIMED_OUT:
-                self.node.get_logger().warning('Execution timed out, continuing')
-                return result
             raise RuntimeError(f'Execution failed: code={result.error_code.val}')
         return result
 
@@ -167,23 +152,20 @@ class MotionPlanner:
         joint_goal: dict[str, float],
         execute: bool = False,
         tolerance: float = 1e-2,
-        grasp_force: float | None = None,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
-        allow_timeout: bool = False,
     ) -> MoveGroup.Result:
         """
         Plan to a joint goal, and execute it if requested.
 
         :param joint_goal: mapping from joint name to target position (rad),
-            e.g. ``{'fer_joint1': 0.1, 'fer_joint4': -2.0}``. If not passing one of
+            e.g. ``{'shoulder_pan_joint': 0.1, 'elbow_joint': 1.5}``. If not passing one of
             the joints, meaning no constraint on it, the planner will decide
         :param execute: if True, plan and execute; if False, plan only
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
-            franka's max capability
+            the robot's max capability
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
-            franka's max capability
-        :param allow_timeout: if True, an execution timeout is logged instead of raised
+            the robot's max capability
         :return: result of MoveGroup action, check error_code.val for success
         """
         constraints = Constraints()
@@ -202,8 +184,6 @@ class MotionPlanner:
             execute=execute,
             max_velocity_scaling_factor=max_velocity_scaling_factor,
             max_acceleration_scaling_factor=max_acceleration_scaling_factor,
-            grasp_force=grasp_force,
-            allow_timeout=allow_timeout,
         )
 
     async def plan_pose_goal(
@@ -222,9 +202,9 @@ class MotionPlanner:
             then any orientation
         :param execute: if True, plan and execute; if False, plan only
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
-            franka's max capability
+            the robot's max capability
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
-            franka's max capability
+            the robot's max capability
         :return: result of MoveGroup action, check error_code.val for success
         """
         constraints = Constraints()
@@ -327,9 +307,9 @@ class MotionPlanner:
         :param name: name of goal position for movement.
         :param execute: if True, plan and execute; if False, plan only.
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
-            franka's max capability.
+            the robot's max capability.
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
-            franka's max capability.
+            the robot's max capability.
         :return: result of plan_joint_goal based on joint dictionary inputs.
         """
         full_dict = await self.load_named_states()
@@ -375,9 +355,9 @@ class MotionPlanner:
         :param orientation: optional quaternion orientation to be wrapped into path_constraints.
         :param min_fraction: optional, specifies the fraction of full path that defines success.
         :param max_velocity_scaling_factor: (0,1], ratio of max velocity to
-            franka's max capability.
+            the robot's max capability.
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
-            franka's max capability.
+            the robot's max capability.
         :return: GetCartesianPath.Response, execution result or None if not executed
         """
         # Include Header, group_name, link_name

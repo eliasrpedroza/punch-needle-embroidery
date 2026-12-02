@@ -1,7 +1,7 @@
 """
 ROS-integrated test for the motion planning library.
 
-Runs against the Franka MoveIt demo (kinematic simulation, mock hardware).
+Runs against the UR7e + Robotiq 2F-85 stack with mock hardware, without RViz.
 """
 
 import time
@@ -29,8 +29,10 @@ from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
 from sensor_msgs.msg import JointState
 
-# gripper pointing down, in fer_link0
+# gripper pointing down, in base_link
 DOWN = Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
+# in front of the robot, above the desk
+TARGET = Point(x=0.2, y=0.4, z=0.3)
 
 
 # Mark the launch description generation as a launch test
@@ -38,15 +40,25 @@ DOWN = Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
 @pytest.mark.launch_test
 @launch_testing.markers.keep_alive
 def generate_test_description():
-    """Launch the Franka MoveIt demo without rviz."""
+    """Launch the mock UR7e driver and MoveIt, as demo.launch.py does but without RViz."""
     return LaunchDescription(
         [
             EnableRmwIsolation(),  # Isolate tests from regular ROS nodes
             IncludeLaunchDescription(
                 PathJoinSubstitution(
-                    [FindPackageShare('franka_fer_moveit_config'), 'launch', 'demo.launch.py']
+                    [FindPackageShare('ur7e_robotiq_bringup'), 'launch', 'start_robot.launch.py']
                 ),
-                launch_arguments={'use_rviz': 'false'}.items(),
+                launch_arguments={
+                    'use_mock_hardware': 'true',
+                    'launch_rviz': 'false',
+                    'wrist_camera': 'true',
+                }.items(),
+            ),
+            IncludeLaunchDescription(
+                PathJoinSubstitution(
+                    [FindPackageShare('ur7e_robotiq_moveit_config'), 'launch', 'moveit.launch.py']
+                ),
+                launch_arguments={'launch_rviz': 'false', 'wrist_camera': 'true'}.items(),
             ),
             ReadyToTest(),  # Enable the tests to begin
         ]
@@ -73,16 +85,16 @@ class TestMotionPlanner(unittest.TestCase):
         # self.mpi = MotionPlanningInterface(self.node)
         self.node = rclpy.create_node('test_motion_planner_node')
 
-        # Declare scene parameters for the test
+        # Declare scene parameters for the test (as in config/scene_setting.yaml)
         self.node.declare_parameters(
             namespace='',
             parameters=[
-                ('obstacle.position', [0.36, 0.0, 0.20]),
-                ('obstacle.size', [0.2, 0.2, 0.3]),
-                ('object.position', [0.37, 0.28, 0.07]),
-                ('object.size', [0.04, 0.04, 0.04]),
-                ('table.position', [0.0, 0.0, 0.0]),
-                ('table.size', [0.1, 0.6, 0.1]),
+                ('obstacle.position', [0.0, 0.40, 0.099]),
+                ('obstacle.size', [0.1, 0.1, 0.2]),
+                ('object.position', [-0.20, 0.40, 0.0245]),
+                ('object.size', [0.0502, 0.0502, 0.0509]),
+                ('table.position', [0.0, 0.11, -0.016]),
+                ('table.size', [0.662, 0.97, 0.03]),
             ],
         )
 
@@ -98,7 +110,7 @@ class TestMotionPlanner(unittest.TestCase):
 
         # the arm controller is spawned after move_group, executing before it is up fails
         arm_client = ActionClient(
-            self.node, FollowJointTrajectory, 'fer_arm_controller/follow_joint_trajectory'
+            self.node, FollowJointTrajectory, 'joint_trajectory_controller/follow_joint_trajectory'
         )
         assert arm_client.wait_for_server(timeout_sec=60.0), 'arm controller not available'
 
@@ -106,7 +118,7 @@ class TestMotionPlanner(unittest.TestCase):
         # is a self-colliding pose, so wait for move_group to see the controller's joint states
         self.controller_js = None
         self.node.create_subscription(
-            JointState, 'joint_state_broadcaster/joint_states', self.controller_js_cb, 10
+            JointState, 'joint_states', self.controller_js_cb, 10
         )
         self.scene_client = self.node.create_client(GetPlanningScene, 'get_planning_scene')
         assert self.scene_client.wait_for_service(timeout_sec=10.0), 'no get_planning_scene'
@@ -147,11 +159,12 @@ class TestMotionPlanner(unittest.TestCase):
             return False
         mg = future.result().scene.robot_state.joint_state
         js = self.controller_js
-        if 'fer_joint4' not in mg.name or 'fer_joint4' not in js.name:
+        joint = 'elbow_joint'
+        if joint not in mg.name or joint not in js.name:
             return False
-        mg_j4 = mg.position[list(mg.name).index('fer_joint4')]
-        js_j4 = js.position[list(js.name).index('fer_joint4')]
-        return abs(mg_j4 - js_j4) < 1e-3
+        mg_q = mg.position[list(mg.name).index(joint)]
+        js_q = js.position[list(js.name).index(joint)]
+        return abs(mg_q - js_q) < 1e-3
 
     def run_async(self, coro, timeout):
         """Run a library coroutine on the executor and return its result."""
@@ -162,7 +175,7 @@ class TestMotionPlanner(unittest.TestCase):
 
     def test_pose_reached(self):
         """Plan and execute to a pose, then check the end-effector is at that pose."""
-        target = Point(x=0.4, y=0.1, z=0.4)
+        target = TARGET
         result = self.run_async(self.mpi.planner.plan_pose_goal(target, DOWN, execute=True), 60.0)
         assert result.error_code.val == MoveItErrorCodes.SUCCESS, (
             f'planning failed: error_code={result.error_code.val}'
@@ -188,7 +201,7 @@ class TestMotionPlanner(unittest.TestCase):
     # Begin Citation [6]
     def test_plan_into_obstacle_fails(self):
         """Add a box to the scene and verify that planning into it fails."""
-        target = Point(x=0.4, y=0.1, z=0.4)
+        target = TARGET
 
         obstacle_pose = Pose()
         obstacle_pose.position = target

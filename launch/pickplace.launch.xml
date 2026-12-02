@@ -1,18 +1,20 @@
 <launch>
-  <arg name="demo" default="true" description="launch moveit demo node as simulation, if false will talk to real robot arm"/>
+  <arg name="demo" default="true"
+       description="true: mock hardware (demo.launch.py); false: real UR, start_robot.launch.py must already be running"/>
+  <arg name="wrist_camera" default="true" description="must match start_robot.launch.py wrist_camera:=..."/>
 
-  <arg name="robot_ip" default="panda.robot" description="Robot hostname or IP, used when demo is false"/>
-  <!-- demo mode -->
-  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/demo.launch.py" if="$(var demo)"/>
+  <!-- demo mode: mock hardware + MoveIt + RViz -->
+  <include file="$(find-pkg-share ur7e_robotiq_moveit_config)/launch/demo.launch.py" if="$(var demo)">
+    <arg name="wrist_camera" value="$(var wrist_camera)"/>
+  </include>
 
-  <!-- real mode -->
-  <include file="$(find-pkg-share franka_fer_moveit_config)/launch/moveit_rviz.launch.py" unless="$(var demo)">
-     <arg name="robot_ip" value="$(var robot_ip)"/>
+  <!-- real mode: MoveIt + RViz only, the driver runs separately -->
+  <include file="$(find-pkg-share ur7e_robotiq_moveit_config)/launch/moveit.launch.py" unless="$(var demo)">
+    <arg name="wrist_camera" value="$(var wrist_camera)"/>
   </include>
 
   <node pkg="motion_planning" exec="pick_node">
-    <param name="group_name" value="fer_manipulator"/>
-    <param name="base_frame" value="fer_link0"/>
+    <param from="$(find-pkg-share motion_planning)/config/ur7e.yaml"/>
     <param from="$(find-pkg-share motion_planning)/config/scene_setting.yaml"/>
   </node>
 </launch>
