@@ -86,6 +86,7 @@ class MotionPlanner:
         num_planning_attempts: int = 5,
         allowed_planning_time: float = 5.0,
         grasp_force=None,
+        allow_timeout: bool = False,
     ) -> MoveGroup.Result:
         """
         Build a MotionPlanRequest, send it to /move_action, and wait for the result.
@@ -100,6 +101,7 @@ class MotionPlanner:
         :param num_planning_attempts: number of times the planner attempts,
             the shortest solution is kept
         :param allowed_planning_time: timeout in seconds for each planning attempt
+        :param allow_timeout: if True, an execution timeout is logged instead of raised
         :return: result of MoveGroup action, check error_code.val for success
         """
         request = MotionPlanRequest(
@@ -133,15 +135,19 @@ class MotionPlanner:
             if grasp_force is not None:
                 trajectory = result.planned_trajectory.joint_trajectory
                 trajectory.points[-1].effort = [grasp_force] * len(trajectory.joint_names)
-            await self.exec_plan(result.planned_trajectory)
+            await self.exec_plan(result.planned_trajectory, allow_timeout=allow_timeout)
         # END_CITATION
         return result
 
-    async def exec_plan(self, traj: RobotTrajectory) -> ExecuteTrajectory.Result:
+    async def exec_plan(
+        self, traj: RobotTrajectory, allow_timeout: bool = False
+    ) -> ExecuteTrajectory.Result:
         """
         Execute RobotTrajectory that has been planned.
 
         :param traj: RobotTrajectory computed by a planning function
+        :param allow_timeout: if True, TIMED_OUT is logged instead of raised, e.g. when
+            the fingers are blocked by the grasped object and can never reach the goal
         :return: result of ExecuteTrajectory action, check error_code.val for success
         """
         goal_action = ExecuteTrajectory.Goal(trajectory=traj)
@@ -150,6 +156,9 @@ class MotionPlanner:
 
         # execution may still fail, e.g. trajectory start is far from current state
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
+            if allow_timeout and result.error_code.val == MoveItErrorCodes.TIMED_OUT:
+                self.node.get_logger().warning('Execution timed out, continuing')
+                return result
             raise RuntimeError(f'Execution failed: code={result.error_code.val}')
         return result
 
@@ -161,6 +170,7 @@ class MotionPlanner:
         grasp_force: float | None = None,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
+        allow_timeout: bool = False,
     ) -> MoveGroup.Result:
         """
         Plan to a joint goal, and execute it if requested.
@@ -173,6 +183,7 @@ class MotionPlanner:
             franka's max capability
         :param max_acceleration_scaling_factor: (0,1], ratio of max acceleration to
             franka's max capability
+        :param allow_timeout: if True, an execution timeout is logged instead of raised
         :return: result of MoveGroup action, check error_code.val for success
         """
         constraints = Constraints()
@@ -192,6 +203,7 @@ class MotionPlanner:
             max_velocity_scaling_factor=max_velocity_scaling_factor,
             max_acceleration_scaling_factor=max_acceleration_scaling_factor,
             grasp_force=grasp_force,
+            allow_timeout=allow_timeout,
         )
 
     async def plan_pose_goal(

@@ -29,8 +29,10 @@ class PickNode(Node):
 
         self.object_pos = self.get_parameter('object.position').value
         self.object_size = self.get_parameter('object.size').value
+        self.obstacle_pos = self.get_parameter('obstacle.position').value
+        self.obstacle_size = self.get_parameter('obstacle.size').value
         self.grasp_width = self.declare_parameter('grasp_width', self.object_size[1]).value
-        self.grasp_force = self.declare_parameter('grasp_force', 10.0).value
+        self.grasp_force = self.declare_parameter('grasp_force', 20.0).value
         # create pick service
         self.pick_service = self.create_service(Empty, 'pick', self.pick_cb)
 
@@ -69,6 +71,8 @@ class PickNode(Node):
             tolerance=0.0001,
             execute=True,
             grasp_force=self.grasp_force,
+            max_velocity_scaling_factor=0.01,
+            max_acceleration_scaling_factor=0.01,
         )
 
         await self.mpi.scene.allow_finger_contact()
@@ -85,10 +89,16 @@ class PickNode(Node):
         # 4. Closes the gripper
         await self.sleep(0.5)
         await hand.plan_joint_goal(
+            # The driver doubles the finger position to obtain the expected object width.
             {'fer_finger_joint1': self.grasp_width / 2.0},
             tolerance=0.0001,
             execute=True,
             grasp_force=self.grasp_force,
+            # Continue on timeout as requested; this does not confirm a successful grasp.
+            allow_timeout=True,
+            # Lengthen the planned duration to give the real gripper more execution time.
+            max_velocity_scaling_factor=0.01,
+            max_acceleration_scaling_factor=0.01,
         )
 
         # 5. Lifts the object slightly off the table, Attaches a rectangle to the end-effector
@@ -123,12 +133,16 @@ class PickNode(Node):
             tolerance=0.0001,
             execute=True,
             grasp_force=self.grasp_force,
+            max_velocity_scaling_factor=0.01,
+            max_acceleration_scaling_factor=0.01,
         )
         await self.mpi.scene.detach_object('object')
 
-        # retreat straight up before planning elsewhere, the open fingers still surround the object
+        # retreat straight up to above the obstacle, so the path back to ready passes over it
+        # instead of grazing its side
+        retreat_z = self.obstacle_pos[2] + self.obstacle_size[2] / 2.0 + 0.1
         retreat = Pose(
-            position=Point(x=self.object_pos[0], y=-self.object_pos[1], z=self.object_pos[2] + 0.1)
+            position=Point(x=self.object_pos[0], y=-self.object_pos[1], z=retreat_z)
         )
         await planner.plan_cartesian(
             [retreat], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), execute=True
