@@ -1,4 +1,26 @@
 
+from geometry_msgs.msg import Point
+from geometry_msgs.msg import Pose
+from geometry_msgs.msg import Quaternion
+from motion_planning.motion_planning_interface import MotionPlanningInterface
+import rclpy
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.task import Future
+from std_srvs.srv import Empty
+import numpy as np
+import tf2_ros
+from tf2_ros import Buffer, TransformListener
+
+UR_JOINTS = [
+    'shoulder_pan_joint',
+    'shoulder_lift_joint',
+    'elbow_joint',
+    'wrist_1_joint',
+    'wrist_2_joint',
+    'wrist_3_joint',
+]
 
 
 class Stitch(Node):
@@ -8,38 +30,55 @@ class Stitch(Node):
         super().__init__('stitch_node')
 
         # Subscribers --------------------------------------
-        pattern
+        #pattern
 
         # TF -----------------------------------------------
-        fabric_frame
-
-        # Actions ------------------------------------------
-        Move_robot
+        self.buffer = Buffer()
+        self.listener = TransformListener(self.buffer, self)
 
         # Services -----------------------------------------
+        self.fabric_calibration_service = self.create_service(Empty, 'fabric_calibration', self.fabric_calibration_cb)
 
-        fabric_calibration
-
-        initial_stitch
+        #initial_stitch
         
-        stitch_pattern
+        #stitch_pattern
 
-        return_to_start
+        #return_to_start
+
 
         # Parameters ---------------------------------------
+        self.declare_parameter('needle_offset', 0.05)
+        self.declare_parameter('fabric_offset', [0.0, 0.0, 0.0])
+        self.declare_parameter('stitch_depth', 0.01)
+        self.declare_parameter('stitch_clearance', 0.01)
+        self.declare_parameter('travel_clearance', 0.05)
 
-        self.declare_parameter('needle_offset', 0.5)
         self.needle_offset = self.get_parameter('needle_offset').value
+        self.fabric_offset = self.get_parameter('fabric_offset').value
+        self.stitch_depth = self.get_parameter('stitch_depth').value
+        self.stitch_clearance = self.get_parameter('stitch_clearance').value
+        self.travel_dist = self.get_parameter('travel_clearance').value
 
-        self.declare_parameter('fabric_height_offset', [0.2, 0.2, 0.5])
-        self.fabric_offset = self.get_parameter('fabric_height_offset').value
 
-        self.declare_parameter('stitch_depth', 0.3)
-        self.stitch_depth = self.get_parameter('stitch_deoth').value
+        group = self.declare_parameter('group_name', 'ur_manipulator').value
+        frame = self.declare_parameter('base_frame', 'base_link').value
 
-        self.pattern_traj = []
-        self.fabric_z = 0.0
-        self.starting_pos = [0.0, 0.0]
+        self.mpi = MotionPlanningInterface(self, group, frame)
+        self.planner = self.mpi.planner
+        self.gripper = self.mpi.gripper
+
+        self.pattern_traj = None
+        self.fabric_pos = None
+        self.pattern_starting_pos = None
+
+        self.fabric_z = None
+        self.tool_z = None
+
+        # Start and end pose: UR's test_configuration rounded to 90 deg, elbow up, tool down
+        positions = self.declare_parameter(
+            'ready_joints', [1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0.0]
+        ).value
+        self.ready = dict(zip(UR_JOINTS, positions))
 
         # CB -----------------------------------------------
 
@@ -57,8 +96,67 @@ class Stitch(Node):
               3. Robot moves down to fabric z = fabric_frame[2] + fabric_offset[2] - needle_offset
               4. Some way to verify that is correct and save in self.fabric_z
             """
-            pass
 
+            try:
+                world_fabric = self.buffer.lookup_transform('world', 'fabric_frame', rclpy.time.Time())
+            except tf2_ros.LookupException as e:
+                self.get_logger().info(f'Lookup exception: {e}')
+                return
+            except tf2_ros.ConnectivityException as e:
+                self.get_logger().info(f'Connectivity exception: {e}')
+                return
+
+            # Store Fabric Frame TF
+            self.fabric_pos = [world_fabric.transform.translation.x,
+                               world_fabric.transform.translation.y,
+                               world_fabric.transform.translation.z]
+
+            # Add in offsets from frame to fabric and tool to gripper to get fabric_z and tool_z
+            self.fabric_pos += np.array(self.fabric_offset)
+            self.fabric_z = self.fabric_pos[2]
+            self.tool_z = self.fabric_z + self.needle_offset 
+            
+            # 0. Start from the ready pose, so the arm reaches the object elbow up ------------------------------
+            await self.planner.plan_joint_goal(self.ready, execute=True)
+    
+            # 1. Moves the arm directly above the fabric frame (0.5m above) CARTESIAN PLANNING ------------------
+            above_fabric_pose = Point(
+                x=self.fabric_pos[0], y=self.fabric_pos[1], z=self.toolz + 0.5
+            )
+            await self.planner.plan_cartesian(
+                [above_fabric_pose], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0),    
+                velocity_scaling=0.2, acceleration_scaling=0.2, execute=True
+            )
+
+            # 2. Moves the arm down until at fabric height + travel clearance CARTESIAN PLANNING ----------------
+            fabric_start_pose = Point(
+                x=self.fabric_pos[0], y=self.fabric_pos[1], z=self.toolz + self.travel_clearance
+            )
+            await self.planner.plan_cartesian(
+                [fabric_start_pose], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                    velocity_scaling=0.1, acceleration_scaling=0.1, execute=True
+            )
+
+            # 3. Moves the arm down until at fabric height + stitch clearance CARTESIAN PLANNING ----------------
+            fabric_start_pose = Point(
+                x=self.fabric_pos[0], y=self.fabric_pos[1], z=self.toolz + self.stitch_clearance
+            )
+            await self.planner.plan_cartesian(
+                [fabric_start_pose], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                velocity_scaling=0.05, acceleration_scaling=0.05, execute=True
+            )
+
+            # 4. Pierce the fabric CARTESIAN PLANNING -----------------------------------------------------------
+            fabric_pierce_pose = Point(
+                x=self.fabric_pos[0], y=self.fabric_pos[1], z=self.toolz - self.stitch_depth
+            )
+            await self.planner.plan_cartesian(
+                [fabric_pierce_pose], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                velocity_scaling=0.01, acceleration_scaling=0.01, execute=True
+            )
+
+            return
+            
         async def initial_stitch_cb(self, request, response):
             """
             Steps
@@ -82,4 +180,9 @@ class Stitch(Node):
             pass
 
         async def return_to_start_cb(self, request, response):
+            """
+            Steps
+              1. Pull robot above fabric
+              2. Send robot back to starting position
+            """
             pass
