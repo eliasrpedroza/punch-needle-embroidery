@@ -24,7 +24,10 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
 from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import Header
-
+import numpy as np
+from scipy.spatial.transform import Rotation
+from ur_msgs.action import FollowJointTrajectoryUntil
+from action_msgs.msg import GoalStatus
 
 class MotionPlanner:
     """Wrap /move_action, /compute_cartesian_path and /execute_trajectory."""
@@ -60,6 +63,15 @@ class MotionPlanner:
             callback_group=MutuallyExclusiveCallbackGroup(),
         )
 
+        # Begin Citation [1c]
+        self._contact_client = ActionClient(
+            node,
+            FollowJointTrajectoryUntil,
+            '/trajectory_until_node/execute',
+            callback_group=MutuallyExclusiveCallbackGroup(),
+        )
+        # End Citation [1c]
+
         self._cartesian_client = node.create_client(
             GetCartesianPath,
             'compute_cartesian_path',
@@ -76,6 +88,44 @@ class MotionPlanner:
         self.base_frame = base_frame
         self.ee_link = ee_link
         self.named_states_dict = None
+        self.tool_offsets = {'gripper': [0., 0., 0.]} # Citation [1b]
+
+    # Begin Citation [1b]
+    def tool_to_ee(self, position, orientation, tool):
+        """Convert desired tool position to end-effector position."""
+
+        if tool not in self.tool_offsets:
+            raise ValueError(f'Unknown tool: {tool}')
+
+        if tool == 'gripper':
+            return position
+
+        if orientation is None:
+            raise ValueError('Tool offset requires an orientation')
+
+        offset = np.array(self.tool_offsets[tool])
+
+        R = Rotation.from_quat([
+            orientation.x,
+            orientation.y,
+            orientation.z,
+            orientation.w
+        ]).as_matrix()
+
+        tool_pos = np.array([
+            position.x,
+            position.y,
+            position.z
+        ])
+
+        ee_pos = tool_pos - R @ offset
+
+        return Point(
+            x=float(ee_pos[0]),
+            y=float(ee_pos[1]),
+            z=float(ee_pos[2])
+        )
+    # End Citation [1b]
 
     async def _plan(
         self,
@@ -147,6 +197,34 @@ class MotionPlanner:
             raise RuntimeError(f'Execution failed: code={result.error_code.val}')
         return result
 
+    # Begin Citation [1c]
+    async def exec_until_contact(
+        self,
+        traj: RobotTrajectory,
+        until_type: int,
+    ):
+        """Execute trajectory until tool contact or trajectory completion."""
+
+        if not self._contact_client.server_is_ready():
+            raise RuntimeError('Trajectory until action server not ready')
+
+        goal = FollowJointTrajectoryUntil.Goal()
+        goal.trajectory = traj.joint_trajectory
+        goal.until_type = until_type
+
+        handle = await self._contact_client.send_goal_async(goal)
+
+        if not handle.accepted:
+            raise RuntimeError('Tool contact trajectory rejected')
+
+        response = await handle.get_result_async()
+
+        if response.status != GoalStatus.STATUS_SUCCEEDED:
+            raise RuntimeError('Tool contact trajectory failed')
+
+        return response.result
+    # End Citation [1c]
+
     async def plan_joint_goal(
         self,
         joint_goal: dict[str, float],
@@ -193,6 +271,7 @@ class MotionPlanner:
         execute: bool = False,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
+        tool: str = 'gripper',
     ) -> MoveGroup.Result:
         """
         Plan to an end-effector pose (position, orientation, or both), and execute if requested.
@@ -207,9 +286,11 @@ class MotionPlanner:
             the robot's max capability
         :return: result of MoveGroup action, check error_code.val for success
         """
+
         constraints = Constraints()
 
         if position is not None:
+            position = self.tool_to_ee(position, orientation, tool) # Citation [1b]
             constraints.position_constraints = [
                 PositionConstraint(
                     header=Header(frame_id=self.base_frame),
@@ -340,6 +421,7 @@ class MotionPlanner:
         min_fraction=1.0,
         max_velocity_scaling_factor: float = 0.1,
         max_acceleration_scaling_factor: float = 0.1,
+        tool: str = 'gripper',
     ) -> tuple[GetCartesianPath.Response, ExecuteTrajectory.Result | None]:
         """
         Plan a cartesian coordinate path for end effector, and execute if requested.
@@ -374,6 +456,19 @@ class MotionPlanner:
             )  # confirm we have a valid base frame for header
         if orientation is not None:
             waypoints = [Pose(position=wp.position, orientation=orientation) for wp in waypoints]
+
+        # Begin Citation [1b]
+        # Convert tool waypoints to end-effector waypoints
+        waypoints = [
+            Pose(
+                position=self.tool_to_ee(
+                    wp.position, wp.orientation, tool
+                ),
+                orientation=wp.orientation
+            )
+            for wp in waypoints
+        ]
+        # End Citation [1b]
 
         # Confirm service is availible (AI citation)
         if not self._cartesian_client.service_is_ready():
@@ -430,3 +525,43 @@ class MotionPlanner:
             result_exec_plan = await self.exec_plan(response.solution)
 
         return response, result_exec_plan
+
+    # Begin Citation [1c]
+    async def plan_until_contact(
+        self,
+        waypoints: list[Pose],
+        orientation: Quaternion | None = None,
+        max_velocity_scaling_factor: float = 0.01,
+        max_acceleration_scaling_factor: float = 0.01,
+        tool: str = 'gripper',
+        execute: bool = False,
+        until_type: int = FollowJointTrajectoryUntil.Goal.TOOL_CONTACT,
+    ):
+        """Plan a Cartesian trajectory and execute until contact."""
+
+        # 1. Plan trajectory without executing
+        plan, _ = await self.plan_cartesian(
+            waypoints,
+            orientation=orientation,
+            max_velocity_scaling_factor=max_velocity_scaling_factor,
+            max_acceleration_scaling_factor=max_acceleration_scaling_factor,
+            tool=tool,
+            execute=False,
+        )
+
+        # 2. Verify planning succeeded
+        if plan.error_code.val != MoveItErrorCodes.SUCCESS:
+            raise RuntimeError('Contact trajectory planning failed')
+
+        if plan.fraction < 1.0:
+            raise RuntimeError('Incomplete contact trajectory')
+
+        # 3. Execute using contact detection
+        if execute:
+            return await self.exec_until_contact(
+                plan.solution,
+                until_type,
+            )
+
+        return None
+    # End Citation [1c]

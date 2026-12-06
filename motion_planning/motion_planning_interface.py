@@ -26,6 +26,7 @@ class MotionPlanningInterface:
         base_frame='base_link',
         ee_link='gripper_tcp',
         finger_links=ROBOTIQ_LINKS,
+        use_planning_scene=True,
     ):
         """
         Create planner, robot_state, scene, and gripper on the user's node.
@@ -35,6 +36,7 @@ class MotionPlanningInterface:
         :param base_frame: frame all poses and box positions are measured in
         :param ee_link: end-effector link whose pose is planned for and reported
         :param finger_links: gripper links allowed to touch the grasped object
+        :param use_planning_scene: whether to initialize the planning scene interface
         """
         # Create the robot state first
         self.robot_state = RobotState(node, group_name, base_frame, ee_link=ee_link)
@@ -50,6 +52,15 @@ class MotionPlanningInterface:
 
         # Create the gripper (its own action, not planned through MoveIt)
         self.gripper = Gripper(node)
+        
+        # Create the planning scene if requested
+        self.scene = None
 
-        # Create the planning scene
-        self.scene = PlanningScene(node, base_frame, ee_frame=ee_link, finger_links=finger_links)
+        if use_planning_scene:
+            self.scene = PlanningScene(
+                node,
+                base_frame,
+                ee_frame=ee_link,
+                finger_links=finger_links,
+            )
+                
