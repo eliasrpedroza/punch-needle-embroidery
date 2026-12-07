@@ -148,56 +148,59 @@ class Stitch(Node):
     def pattern_cb(self, msg):
         self.pattern_traj = msg
 
-    # async def stitch(self, x, y, th):
-    #     if self.fabric_calibrated:
-    #         world_stitchoriginTF = self.get_originTF()
+    async def stitch(self, x, y, th):
+        if self.fabric_calibrated:
+            world_stitchoriginTF = self.get_originTF()
 
-    #         self.get_logger().info('entering single stitch')
+            self.get_logger().info('entering single stitch')
 
-    #         # 0. Bring needle above fabric
-    #         fabric_stich_pose = Point(
-    #             x=x, y=y, z=world_stitchoriginTF[2,3] + self.stitch_clearance
-    #         )
-    #         await self.planner.plan_cartesian(
-    #             [Pose(position=fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-    #             max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-    #         )
+            # 0. Bring needle above fabric ----------------------------------------
+            fabric_stich_pose = Point(
+                x=x, y=y, z=world_stitchoriginTF[2,3] + self.stitch_clearance
+            )
+            await self.planner.plan_cartesian(
+                [Pose(position=fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+            )
 
-    #         # 1. Move to next XY position
-    #         forward_fabric_stich_pose = Point(
-    #             x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] + self.stitch_clearance
-    #         )
-    #         await self.planner.plan_cartesian(
-    #             [Pose(position=forward_fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-    #             max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-    #         )
+            # 1. Reorient needle --------------------------------------------------
+            quat = Rotation.from_euler('z', th, degrees=True).as_quat()
 
-    #         # 2. Pierce
-    #         fabric_pierce_pose = Point(
-    #             x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] - self.stitch_depth
-    #         )
-    #         await self.planner.plan_cartesian(
-    #             [Pose(position=fabric_pierce_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-    #             max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-    #         )
+            new_orientation = Quaternion(x=float(quat[0]), y=float(quat[1]),z=float(quat[2]),w=float(quat[3]))
+            
+            fabric_orientation = Point(
+                x=x, y=y, z=world_stitchoriginTF[2,3] + self.stitch_clearance
+            )
 
-    #         # 3. Bring needle above fabric
-    #         fabric_stich_pose2 = Point(
-    #             x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] + self.stitch_clearance
-    #         )
-    #         await self.planner.plan_cartesian(
-    #             [Pose(position=fabric_stich_pose2)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-    #             max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-    #         )
+            await self.planner.plan_cartesian(
+                [Pose(position=fabric_orientation)], orientation=new_orientation, 
+                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+            )
+            # 2. Move to next XY position ----------------------------------------
+            forward_fabric_stich_pose = Point(
+                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] + self.stitch_clearance
+            )
+            await self.planner.plan_cartesian(
+                [Pose(position=forward_fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+            )
 
-    #     return 
+            # 3. Pierce ----------------------------------------------------------
+            fabric_pierce_pose = Point(
+                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] - self.stitch_depth
+            )
+            await self.planner.plan_cartesian(
+                [Pose(position=fabric_pierce_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+            )
 
+        return
 
     async def fabric_z_calibration(self):
 
         #self.T_world_stitchorigin = self.lookup_T('world', 'stitch_origin')
 
-        # Temporary stitch origin until CV is implemented
+        # TODO Temporary stitch origin until CV is implemented
         self.T_world_stitchorigin = np.array([
             [1., 0., 0., -0.158763],
             [0., 1., 0.,  0.382547],
@@ -210,10 +213,10 @@ class Stitch(Node):
 
         orientation = Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
 
-        # 0. Start from the ready pose
+        # 0. Start from the ready pose --------------------------------------------
         await self.planner.plan_joint_goal(self.ready, execute=True)
 
-        # 1. Move NEEDLE directly above stitch origin (0.1m above)
+        # 1. Move NEEDLE directly above stitch origin (0.1m above) ----------------
         above_fabric_pose = Point(x=x, y=y, z=z + 0.1)
 
         await self.planner.plan_pose_goal(
@@ -222,7 +225,7 @@ class Stitch(Node):
             tool='needle', execute=True
         )
 
-        # 2. Move NEEDLE down to estimated fabric height + travel clearance
+        # 2. Move NEEDLE down to estimated fabric height + travel clearance -----
         pre_fabric_contact_pose = Point(x=x, y=y, z=z + self.travel_clearance)
 
         await self.planner.plan_cartesian(
@@ -231,7 +234,8 @@ class Stitch(Node):
             tool='needle', execute=True
         )
 
-        # 3. Move NEEDLE down to estimated fabric height - stitch depth, Trajectory will stop once needle contacts fabric
+        # 3. Move NEEDLE down to estimated fabric height - stitch depth -------- 
+        # Trajectory will stop once needle contacts fabric
         fabric_contact_pose = Point(x=x, y=y, z=z - self.stitch_depth/3)
 
         contact_result = await self.planner.plan_until_contact(
@@ -260,7 +264,7 @@ class Stitch(Node):
 
         world_stitchoriginTF = self.get_originTF()
 
-        # 0. Pierce the fabric CARTESIAN PLANNING -----------------------------------------------------------
+        # 0. Pierce the fabric CARTESIAN PLANNING --------------------------------
         fabric_pierce_pose = Point(
             x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3], z=world_stitchoriginTF[2,3] - self.stitch_depth
         )
@@ -297,67 +301,37 @@ class Stitch(Node):
 
         
     async def single_stitch_cb(self, request, response):
-        if self.fabric_calibrated:
-            world_stitchoriginTF = self.get_originTF()
 
-            self.get_logger().info('entering single stitch')
+        world_stitchoriginTF = self.get_originTF()
+        x=world_stitchoriginTF[0,3]
+        y=world_stitchoriginTF[1,3]
+        th=0.0
 
-            # 0. Bring needle above fabric
-            fabric_stich_pose = Point(
-                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3], z=world_stitchoriginTF[2,3] + self.stitch_clearance
-            )
-            await self.planner.plan_cartesian(
-                [Pose(position=fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-            )
+        await stitch(x, y, th)
 
-            # 1. Move to next XY position
-            forward_fabric_stich_pose = Point(
-                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] + self.stitch_clearance
-            )
-            await self.planner.plan_cartesian(
-                [Pose(position=forward_fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-            )
-
-            # 2. Pierce
-            fabric_pierce_pose = Point(
-                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] - self.stitch_depth
-            )
-            await self.planner.plan_cartesian(
-                [Pose(position=fabric_pierce_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-            )
-
-            # 3. Bring needle above fabric
-            fabric_stich_pose2 = Point(
-                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] + self.stitch_clearance
-            )
-            await self.planner.plan_cartesian(
-                [Pose(position=fabric_stich_pose2)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-            )
-
-        return response
+        return
         
     async def stitch_pattern_cb(self, request, response):
-        if self.fabric_calibrated:
-            pass
+
+        # TODO temporary pattern trajectory until pattern node is made
+        world_stitchoriginTF = self.get_originTF()
+        x = world_stitchoriginTF[0,3]
+        y = world_stitchoriginTF[1,3]
+        th = 0.0
+        temp_pattern = []
+        for i in range(10):
+            temp_pattern.append(y+(self.stitch_length*i))
+            
+        self.pattern_traj = temp_pattern
+
+        if self.pattern_traj is not None:
+            for pos in self.pattern_traj:
+                await self.stitch(x = x, y = pos, th=th)
+
 
     async def stitch_drawing_cb(self, request, response):
         if self.fabric_calibrated:
             pass
-
-
-    async def reset_cb(self, request, response):
-        """
-        Steps
-            1. Pull robot above fabric
-            2. Send robot back to starting position
-        """
-        pass
-
-
 
     async def reset_cb(self, request, response):
         """
