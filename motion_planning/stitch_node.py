@@ -48,7 +48,7 @@ class Stitch(Node):
         # Parameters ---------------------------------------
         self.declare_parameter('needle_offset', [0., 0., 0.113866])
         self.declare_parameter('stitch_depth', 0.034)
-        self.declare_parameter('stitch_clearance', 0.004)
+        self.declare_parameter('stitch_clearance', 0.005)
         self.declare_parameter('travel_clearance', 0.02)
         self.declare_parameter('stitch_length', 0.006)
 
@@ -153,7 +153,7 @@ class Stitch(Node):
     def pattern_cb(self, msg):
         self.pattern_traj = msg
 
-    async def stitch(self, x, y, th, end):
+    async def stitch(self, x, y, th, end=False):
         if self.fabric_calibrated:
             world_stitchoriginTF = self.get_originTF()
 
@@ -178,7 +178,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_stich_pose)], orientation=current_orientation, 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.02, max_acceleration_scaling_factor=0.02, tool = "needle", execute=True
             )
 
             # 1. Reorient needle --------------------------------------------------
@@ -191,7 +191,7 @@ class Stitch(Node):
 
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_orientation_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.1, max_acceleration_scaling_factor=0.1, tool = "needle", execute=True
             )
             # 2. Move to next XY position ----------------------------------------
             forward_fabric_stich_pose = Point(
@@ -199,7 +199,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.1, max_acceleration_scaling_factor=0.1, tool = "needle", execute=True
             )
 
             # 3. Pierce ----------------------------------------------------------
@@ -208,17 +208,17 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_pierce_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.05, max_acceleration_scaling_factor=0.05, tool = "needle", execute=True
             )
 
             if end:
-            fabric_end_pose = Point(
-                x=nextx, y=nexty, z=world_stitchoriginTF[2,3] +self.stitch_clearance
-            )
-            await self.planner.plan_cartesian(
-                [Pose(position=fabric_end_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
-            )
+                fabric_end_pose = Point(
+                    x=nextx, y=nexty, z=world_stitchoriginTF[2,3] +self.stitch_clearance
+                )
+                await self.planner.plan_cartesian(
+                    [Pose(position=fabric_end_pose)], orientation=new_orientation, 
+                    max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+                )
 
 
 
@@ -332,16 +332,18 @@ class Stitch(Node):
 
         world_stitchoriginTF = self.get_originTF()
         x=world_stitchoriginTF[0,3]
-        y=world_stitchoriginTF[1,3]
+        y=world_stitchoriginTF[1,3]+self.stitch_length
         th=0.0
 
-        await self.stitch(x, y, th)
+        await self.stitch(x, y, th, end=True)
 
         return response
         
     async def stitch_pattern_cb(self, request, response):
 
         # TODO temporary pattern trajectory until pattern node is made
+
+        #STRAIGHT LINE TEMP PATTERN
         world_stitchoriginTF = self.get_originTF()
         x = world_stitchoriginTF[0,3]
         y = world_stitchoriginTF[1,3]
@@ -349,12 +351,117 @@ class Stitch(Node):
         temp_pattern = []
         for i in range(10):
             temp_pattern.append(y+(self.stitch_length*i))
-            
+
+        # # SPIRAL TEMP PATTERN AI GENERATED
+        # world_stitchoriginTF = self.get_originTF()
+        # world_needleTF = self.get_needleTF()
+
+        # # Stitch origin
+        # x = world_stitchoriginTF[0, 3]
+        # y = world_stitchoriginTF[1, 3]
+
+        # # Current forward direction of needle (negative gripper Y)
+        # needle_y = -world_needleTF[:3, 1]
+
+        # start_heading = np.arctan2(
+        #     needle_y[1], needle_y[0]
+        # )
+
+        # # SPIRAL PARAMETERS --------------------------------------
+        # radius = 0.040
+        # turns = 1.5
+
+        # theta_max = turns * 2 * np.pi
+        # theta = np.linspace(0, theta_max, 5000)
+
+        # r = radius * theta / theta_max
+
+        # # Generate dense spiral coordinates
+        # spiral_x = x + r * np.cos(theta)
+        # spiral_y = y + r * np.sin(theta)
+
+        # # Calculate cumulative distance along spiral
+        # dx = np.diff(spiral_x)
+        # dy = np.diff(spiral_y)
+
+        # distance = np.concatenate((
+        #     [0.0],
+        #     np.cumsum(np.sqrt(dx**2 + dy**2))
+        # ))
+
+        # # Resample at stitch length intervals
+        # stitch_distances = np.arange(
+        #     self.stitch_length,
+        #     distance[-1],
+        #     self.stitch_length
+        # )
+
+        # stitch_x = np.interp(stitch_distances, distance, spiral_x)
+        # stitch_y = np.interp(stitch_distances, distance, spiral_y)
+
+        # if len(stitch_x) == 0:
+        #     self.get_logger().error('Empty stitch pattern')
+        #     return response
+
+        # # ALIGN SPIRAL WITH CURRENT NEEDLE HEADING ----------------
+
+        # first_heading = np.arctan2(
+        #     stitch_y[0] - y,
+        #     stitch_x[0] - x
+        # )
+
+        # rotation = start_heading - first_heading
+
+        # dx = stitch_x - x
+        # dy = stitch_y - y
+
+        # stitch_x = x + dx * np.cos(rotation) - dy * np.sin(rotation)
+        # stitch_y = y + dx * np.sin(rotation) + dy * np.cos(rotation)
+
+        # # GENERATE PATTERN TRAJECTORY -----------------------------
+
+        # temp_pattern = []
+
+        # prevx = x
+        # prevy = y
+
+        # for nextx, nexty in zip(stitch_x, stitch_y):
+
+        #     # Direction of movement between consecutive stitches
+        #     dx = nextx - prevx
+        #     dy = nexty - prevy
+
+        #     # Align needle with direction of travel
+        #     th = np.degrees(np.arctan2(dy, dx)) - 90
+
+        #     # Normalize orientation
+        #     th = (th + 180) % 360 - 180
+
+        #     temp_pattern.append((
+        #         float(nextx),
+        #         float(nexty),
+        #         float(th)
+        #     ))
+
+        #     prevx = nextx
+        #     prevy = nexty
+
+                
         self.pattern_traj = temp_pattern
 
         if self.pattern_traj is not None:
             for pos in self.pattern_traj:
-                await self.stitch(x = x, y = pos, th=th)
+                if pos == self.pattern_traj[-1]:
+                    await self.stitch(x = x, y = pos, th=th, end=True)
+                else:
+                    await self.stitch(x = x, y = pos, th=th, end=False)
+
+        # if self.pattern_traj is not None:
+        #     for i, (x, y, th) in enumerate(self.pattern_traj):
+
+        #         end = i == len(self.pattern_traj) - 1
+
+        #         await self.stitch(x=x, y=y, th=th, end=end)
 
         return response
 

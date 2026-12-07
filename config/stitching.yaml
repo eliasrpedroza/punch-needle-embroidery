@@ -4,7 +4,7 @@
     needle_offset: [0., 0., 0.113866] # Length from needle tip to middle point of gripper pad 
     handle_offset: [0., -0.0275, 0.024] # Length from bottom of handle to middle point of gripper pad 
     stitch_depth: 0.034 # Depth needle pierces fabric
-    stitch_clearance: 0.004 # Height above fabric that needle moves to when stitching
+    stitch_clearance: 0.005 # Height above fabric that needle moves to when stitching
     travel_clearance: 0.02 # Height above fabric that needle moves when travelling
     stitch_length: 0.006
 
