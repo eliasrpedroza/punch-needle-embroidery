@@ -1,0 +1,4 @@
+[1a] chat wrote tf helper function
+[1b] Chat edits to motino planning and stitch node so we can plan paths to tools as EE 
+[1c] Chat added in trajectoryuntil action in motion planner
+[1d] Chat reviewed stitch node for mistakes
