@@ -13,6 +13,7 @@ import numpy as np
 import tf2_ros
 from tf2_ros import Buffer, TransformListener
 from scipy.spatial.transform import Rotation
+from action_msgs.srv import CancelGoal
 
 UR_JOINTS = [
     'shoulder_pan_joint',
@@ -41,12 +42,15 @@ class Stitch(Node):
         self.stitch_drawing_srv = self.create_service(Empty, 'stitch_drawing', self.stitch_drawing_cb)
         self.reset_srv = self.create_service(Empty, 'reset', self.reset_cb)
 
+        # Clients -----------------------------------------
+
+
         # Parameters ---------------------------------------
         self.declare_parameter('needle_offset', [0., 0., 0.113866])
         self.declare_parameter('stitch_depth', 0.034)
-        self.declare_parameter('stitch_clearance', 0.002)
+        self.declare_parameter('stitch_clearance', 0.004)
         self.declare_parameter('travel_clearance', 0.02)
-        self.declare_parameter('stitch_length', 0.004)
+        self.declare_parameter('stitch_length', 0.006)
 
         self.declare_parameter('stitch_origin', [0.2, 0.2, 0.0])
 
@@ -70,6 +74,7 @@ class Stitch(Node):
 
         self.pattern_traj = None
         self.fabric_calibrated = False
+        self.stop_requested = False
 
         # Start and end pose: UR's test_configuration rounded to 90 deg, elbow up, tool down
         positions = self.declare_parameter(
@@ -148,53 +153,76 @@ class Stitch(Node):
     def pattern_cb(self, msg):
         self.pattern_traj = msg
 
-    async def stitch(self, x, y, th):
+    async def stitch(self, x, y, th, end):
         if self.fabric_calibrated:
             world_stitchoriginTF = self.get_originTF()
+
+            # Get current XY location
+            world_needleTF = self.get_needleTF()
+            currentx = world_needleTF[0,3]
+            currenty = world_needleTF[1,3]
+
+            # Get current orientation
+            quat = Rotation.from_matrix(world_needleTF[:3, :3]).as_quat()
+
+            current_orientation = Quaternion(x=float(quat[0]),y=float(quat[1]),z=float(quat[2]),w=float(quat[3]))
+
+            nextx = x
+            nexty = y
 
             self.get_logger().info('entering single stitch')
 
             # 0. Bring needle above fabric ----------------------------------------
             fabric_stich_pose = Point(
-                x=x, y=y, z=world_stitchoriginTF[2,3] + self.stitch_clearance
+                x=currentx, y=currenty, z=world_stitchoriginTF[2,3] + self.stitch_clearance
             )
             await self.planner.plan_cartesian(
-                [Pose(position=fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                [Pose(position=fabric_stich_pose)], orientation=current_orientation, 
                 max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
             )
 
             # 1. Reorient needle --------------------------------------------------
-            quat = Rotation.from_euler('z', th, degrees=True).as_quat()
-
+            quat = Rotation.from_euler('xyz', [180, 0, th], degrees=True).as_quat()
             new_orientation = Quaternion(x=float(quat[0]), y=float(quat[1]),z=float(quat[2]),w=float(quat[3]))
             
-            fabric_orientation = Point(
-                x=x, y=y, z=world_stitchoriginTF[2,3] + self.stitch_clearance
+            fabric_orientation_pose = Point(
+                x=currentx, y=currenty, z=world_stitchoriginTF[2,3] + self.stitch_clearance
             )
 
             await self.planner.plan_cartesian(
-                [Pose(position=fabric_orientation)], orientation=new_orientation, 
+                [Pose(position=fabric_orientation_pose)], orientation=new_orientation, 
                 max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
             )
             # 2. Move to next XY position ----------------------------------------
             forward_fabric_stich_pose = Point(
-                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] + self.stitch_clearance
+                x=nextx, y=nexty, z=world_stitchoriginTF[2,3] + self.stitch_clearance
             )
             await self.planner.plan_cartesian(
-                [Pose(position=forward_fabric_stich_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation, 
                 max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
             )
 
             # 3. Pierce ----------------------------------------------------------
             fabric_pierce_pose = Point(
-                x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3]+self.stitch_length, z=world_stitchoriginTF[2,3] - self.stitch_depth
+                x=nextx, y=nexty, z=world_stitchoriginTF[2,3] - self.stitch_depth
             )
             await self.planner.plan_cartesian(
-                [Pose(position=fabric_pierce_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+                [Pose(position=fabric_pierce_pose)], orientation=new_orientation, 
                 max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
             )
 
-        return
+            if end:
+            fabric_end_pose = Point(
+                x=nextx, y=nexty, z=world_stitchoriginTF[2,3] +self.stitch_clearance
+            )
+            await self.planner.plan_cartesian(
+                [Pose(position=fabric_end_pose)], orientation=new_orientation, 
+                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+            )
+
+
+
+        return 
 
     async def fabric_z_calibration(self):
 
@@ -202,9 +230,9 @@ class Stitch(Node):
 
         # TODO Temporary stitch origin until CV is implemented
         self.T_world_stitchorigin = np.array([
-            [1., 0., 0., -0.158763],
-            [0., 1., 0.,  0.382547],
-            [0., 0., 1.,  0.158369],
+            [1., 0., 0., 0.032794],
+            [0., 1., 0.,  0.363868],
+            [0., 0., 1.,  0.184945],
             [0., 0., 0.,  1.      ]
         ])
 
@@ -307,9 +335,9 @@ class Stitch(Node):
         y=world_stitchoriginTF[1,3]
         th=0.0
 
-        await stitch(x, y, th)
+        await self.stitch(x, y, th)
 
-        return
+        return response
         
     async def stitch_pattern_cb(self, request, response):
 
@@ -328,6 +356,7 @@ class Stitch(Node):
             for pos in self.pattern_traj:
                 await self.stitch(x = x, y = pos, th=th)
 
+        return response
 
     async def stitch_drawing_cb(self, request, response):
         if self.fabric_calibrated:
