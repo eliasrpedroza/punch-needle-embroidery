@@ -189,7 +189,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_stich_pose)], orientation=current_orientation, 
-                max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.008, max_acceleration_scaling_factor=0.008, tool = "needle", execute=True
             )
 
             # 1. Reorient needle --------------------------------------------------
@@ -203,11 +203,11 @@ class Stitch(Node):
                 self.get_logger().info('Wrist unwinding required')
 
                 # Retract further for unwinding
-                unwind_pose = Point(x=currentx,y=currenty,z=world_stitchoriginTF[2, 3] + self.travel_clearance)
+                unwind_pose = Point(x=currentx,y=currenty,z=world_stitchoriginTF[2, 3] + self.stitch_clearance)
 
                 await self.planner.plan_cartesian(
                     [Pose(position=unwind_pose)],orientation=current_orientation,
-                    max_velocity_scaling_factor=0.05,max_acceleration_scaling_factor=0.05,tool='needle',execute=True
+                    max_velocity_scaling_factor=0.2,max_acceleration_scaling_factor=0.2,tool='needle',execute=True
                 )
 
                 # Get updated joint positions after retracting
@@ -236,7 +236,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.2, max_acceleration_scaling_factor=0.2, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.3, max_acceleration_scaling_factor=0.3, tool = "needle", execute=True
             )
 
             # 3. Pierce ----------------------------------------------------------
@@ -245,7 +245,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_pierce_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.02, max_acceleration_scaling_factor=0.02, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.1, max_acceleration_scaling_factor=0.1, tool = "needle", execute=True
             )
 
             if end:
@@ -335,12 +335,12 @@ class Stitch(Node):
             )
 
         # 3. Average the four measurements
-        self.fabric_z = float(np.mean(z_measurements))
+        self.fabric_z = float(np.max(z_measurements))
 
         self.T_world_stitchorigin[2, 3] = self.fabric_z
 
         self.get_logger().info(f'Fabric Z measurements: {z_measurements}')
-        self.get_logger().info(f'Average fabric Z: {self.fabric_z:.6f} m')
+        self.get_logger().info(f'fabric Z: {self.fabric_z:.6f} m')
         self.get_logger().info(f'Z standard deviation: 'f'{np.std(z_measurements) * 1000:.3f} mm')
 
         # 4. Return above original stitch origin
