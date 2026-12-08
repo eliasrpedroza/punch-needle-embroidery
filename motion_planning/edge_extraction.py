@@ -1,11 +1,28 @@
 """Run edge extraction on cv color images to copy a drawn path."""
-
+# citation for https://cvexplained.wordpress.com/2020/06/01/edge-detection/
 import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from cv_bridge import CvBridge
 import cv2
+
+
+# basic processing pipeline helpers
+RESIZE = (256, 256)
+
+def load_test_jpeg(dir, resize, img_size=RESIZE):
+    """Load jpeg from file directory and return image read by cv2."""
+    
+    img = cv2.imread(str(dir), 1)
+    if img is None:
+        raise
+    if resize:
+        img = cv2.resize(img, img_size)
+
+    return img
+
+
 
 
 class EdgeExtract(Node):
