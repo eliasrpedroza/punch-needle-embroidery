@@ -7,8 +7,8 @@
     stitch_clearance: 0.005 # Height above fabric that needle moves to when stitching
     travel_clearance: 0.02 # Height above fabric that needle moves when travelling
     stitch_length: 0.006
+    calibration_spacing: 0.02
 
     # Guesses, not measured yet
-    fabric_surface_offset: 0.0
     stitch_origin: [0.0, 0.0, fabric_surface_offset]
 

@@ -2,3 +2,5 @@
 [1b] Chat edits to motino planning and stitch node so we can plan paths to tools as EE 
 [1c] Chat added in trajectoryuntil action in motion planner
 [1d] Chat reviewed stitch node for mistakes
+[1e] Chat updated fabric z calibration to perform 4 probe points
+[1f] Chat keeping track of if wrist needs to be unwinded to avoid liimits
