@@ -1,0 +1,28 @@
+
+<launch>
+  <arg name="use_wrist_cam" default="true" description="start the wrist D435i (/camera/camera/...)"/>
+  <arg name="use_scene_cam" default="true" description="start the scene D435i (/camera/camera2/...)"/>
+  <arg name="wrist_serial" default="263022073683"/>
+  <arg name="scene_serial" default="938422076824"/>
+  <arg name="pointcloud" default="false" description="publish depth/color/points on both cameras"/>
+
+  <!-- Wrist D435i -->
+  <group if="$(var use_wrist_cam)">
+    <include file="$(find-pkg-share realsense2_camera)/launch/rs_launch.py">
+      <arg name="camera_name" value="camera"/>
+      <arg name="serial_no" value="'$(var wrist_serial)'"/>
+      <arg name="align_depth.enable" value="true"/>
+      <arg name="pointcloud.enable" value="$(var pointcloud)"/>
+    </include>
+  </group>
+
+  <!-- Scene D435i -->
+  <group if="$(var use_scene_cam)">
+    <include file="$(find-pkg-share realsense2_camera)/launch/rs_launch.py">
+      <arg name="camera_name" value="camera2"/>
+      <arg name="serial_no" value="'$(var scene_serial)'"/>
+      <arg name="align_depth.enable" value="true"/>
+      <arg name="pointcloud.enable" value="$(var pointcloud)"/>
+    </include>
+  </group>
+</launch>
