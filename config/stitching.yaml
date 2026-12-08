@@ -10,5 +10,5 @@
 
     # Guesses, not measured yet
     fabric_surface_offset: 0.0
-    stitch_origin: [0.0, 0.0, fabric_surface_offset]
+    stitch_origin: [0.0, 0.0, 0.0]  # YAML can't reference fabric_surface_offset; unused. Citation [7]
 

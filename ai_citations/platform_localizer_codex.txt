@@ -1,0 +1,45 @@
+OpenAI Codex CLI 0.174.0 (model gpt-6.2-sol), OpenAI. Date: 12/07/2026.
+Edited with AI transcript: assembled by Claude Opus 5.5 from the saved Codex
+session log (~/.codex/sessions/2026/12/07/rollout-2026-12-07T17-59-51-...).
+Only the parts about the code in citation [8] are kept.
+
+======================================================================
+User: Next is about when running the stitching task. One camera, likely cam2,
+should be able to tell the platform's location in the world frame. We need to
+know where it is, even if we move the platform.
+
+Codex:
+Camera2 sees both platform tags. I'll add live pose tracking, using the tag
+midpoint as the reference.
+Camera2 is now tracking the platform in world coordinates. The reference is
+the midpoint between AprilTags 2 and 3. The tracker publishes /platform_pose
+and world -> stitch_platform when both tags are visible, so the pose updates
+when the platform is moved.
+
+User: Seems your platform localizer is also a ros node
+
+Codex:
+Yes. platform_localizer is a separate ROS 2 node. It reads camera2's RGB
+images, camera intrinsics, and TF, then publishes /platform_pose and
+world -> stitch_platform. It never commands robot motion.
+    ros2 run motion_planning platform_localizer
+
+(Tag size: the user measured the black square of the tags as 40 mm, which
+matched the 0.34 px reprojection error Codex got with 40 mm; TAG_WIDTH = 0.040.)
+
+User: let's start stitch node with this center.
+
+Codex:
+I'll pass the center measured with camera 1 to stitch_node as a parameter and
+keep the existing contact probe for the height. The node loaded
+X = 15.212 mm, Y = 370.973 mm. Z = 184.945 mm is still only the probe's
+starting estimate.
+(This added the probe_origin parameter to stitch_node, replacing the
+hard-coded stitch origin.)
+
+Code written by Codex is marked in the files:
+- motion_planning/platform_localizer.py (whole file)
+- motion_planning/stitch_node.py, the probe_origin parameter between
+  "Begin Citation [8]" and "End Citation [8]"
+- setup.py (platform_localizer entry point) and package.xml (cv_bridge,
+  message_filters, python3-opencv)

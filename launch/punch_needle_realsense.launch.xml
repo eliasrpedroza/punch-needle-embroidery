@@ -1,0 +1,56 @@
+<launch>
+  <!-- Citation [7]: this launch file was written by Claude Opus 5.5 (Anthropic). -->
+  <!-- Star punch-needle task on the real robot.
+       Start the driver first and wait for "Gripper ready.":
+       ros2 launch ur7e_robotiq_bringup start_robot.launch.py robot_ip:=192.168.18.5 robot_serial:=20265702166 wrist_camera:=true
+       Nothing moves until you call the services:
+         ros2 service call /setup std_srvs/srv/Empty           # probe + first stitch, then pull the thread
+         ros2 service call /stitch_drawing std_srvs/srv/Empty  # rest of the star, follows the platform
+         ros2 service call /stop std_srvs/srv/Empty            # stop after the current stitch -->
+  <arg name="wrist_camera" default="true" description="wrist camera mount in the URDF/SRDF (must match start_robot.launch.py)"/>
+  <arg name="use_wrist_cam" default="true" description="start the wrist camera driver and its hand-eye TF"/>
+  <arg name="use_scene_cam" default="true" description="start the scene camera (camera2), its TF and the platform localizer"/>
+  <arg name="wrist_serial" default="263022073683"/>
+  <arg name="scene_serial" default="938422076824"/>
+  <arg name="pointcloud" default="false"/>
+  <arg name="foxglove_port" default="8765"/>
+  <arg name="fabric_z" default="0.0"
+       description="manual fabric height in world [m], 0 = contact probe. Change live: ros2 topic pub -1 /fabric_z std_msgs/msg/Float64 '{data: 0.1795}'"/>
+  <arg name="probe_max_depth" default="0.025"
+       description="how far below the 0.185 m fabric estimate the contact probe may go (contact was at 0.1706 m)"/>
+
+  <!-- MoveIt + RViz -->
+  <include file="$(find-pkg-share ur7e_robotiq_moveit_config)/launch/moveit.launch.py">
+    <arg name="wrist_camera" value="$(var wrist_camera)"/>
+  </include>
+
+  <!-- Cameras + Foxglove bridge (ws://<host>:8765) -->
+  <include file="$(find-pkg-share motion_planning)/launch/realsense.launch.xml">
+    <arg name="use_wrist_cam" value="$(var use_wrist_cam)"/>
+    <arg name="use_scene_cam" value="$(var use_scene_cam)"/>
+    <arg name="wrist_serial" value="$(var wrist_serial)"/>
+    <arg name="scene_serial" value="$(var scene_serial)"/>
+    <arg name="pointcloud" value="$(var pointcloud)"/>
+    <arg name="foxglove_port" value="$(var foxglove_port)"/>
+  </include>
+
+  <!-- Camera -> robot TFs: wrist hand-eye and the camera2 calibration -->
+  <include file="$(find-pkg-share motion_planning)/launch/camera_tf.launch.xml">
+    <arg name="use_wrist_tf" value="$(var use_wrist_cam)"/>
+    <arg name="use_scene_tf" value="$(var use_scene_cam)"/>
+  </include>
+
+  <!-- Platform pose from AprilTags 2 and 3 seen by camera2: /platform_pose, TF world -> stitch_platform -->
+  <node pkg="motion_planning" exec="platform_localizer" if="$(var use_scene_cam)"/>
+
+  <!-- Star pattern in stitch_platform: /pattern, /pattern_marker -->
+  <node pkg="motion_planning" exec="pattern_node"/>
+
+  <node pkg="motion_planning" exec="stitch_node">
+    <param from="$(find-pkg-share motion_planning)/config/ur7e.yaml"/>
+    <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
+    <param name="use_pattern" value="true"/>
+    <param name="probe_max_depth" value="$(var probe_max_depth)"/>
+    <param name="fabric_z" value="$(var fabric_z)"/>
+  </node>
+</launch>

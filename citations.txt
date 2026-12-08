@@ -19,3 +19,15 @@
     flake8/pep257 errors in planning_scene.py and motion_planner.py.
 
 [6] ChatGPT. OpenAI. Used on: 11/10/2026. Used to write test_plan_into_obstacle_fails().
+
+[7] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used on: 12/07/2026.
+    Edited with AI Transcript: ai_citations/punch_needle_pattern_claude.txt
+    pattern_node.py (star pattern in the stitch_platform frame), the pattern mode
+    of stitch_node.py (follows the platform pose from camera2, stepped needle turns,
+    /stitch_drawing, /stop, fabric_z, straight lift before /setup),
+    launch/punch_needle_realsense.launch.xml, and the stitching.yaml stitch_origin fix.
+
+[8] OpenAI Codex CLI 0.174.0 (gpt-6.2-sol), OpenAI. Used on: 12/07/2026.
+    Edited with AI Transcript: ai_citations/platform_localizer_codex.txt
+    platform_localizer.py (platform pose from AprilTags 2 and 3 seen by camera2) and
+    the probe_origin parameter in stitch_node.py.

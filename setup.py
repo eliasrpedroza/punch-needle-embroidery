@@ -25,6 +25,8 @@ setup(
     entry_points={
         'console_scripts': [
             'pick_node = motion_planning.pick_node:main',
+            'pattern_node = motion_planning.pattern_node:main',
+            'platform_localizer = motion_planning.platform_localizer:main',
             'stitch_node = motion_planning.stitch_node:main',
         ],
     },
