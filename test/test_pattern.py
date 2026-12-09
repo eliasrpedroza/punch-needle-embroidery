@@ -4,7 +4,9 @@
 import numpy as np
 import pytest
 
-from motion_planning.pattern import as_stroke, corner_indices, resample, stroke_length
+from motion_planning.pattern import (
+    as_stroke, corner_indices, resample, stroke_length, travel_directions
+)
 
 
 def test_as_stroke_keeps_clean_points():
@@ -67,7 +69,11 @@ def test_corner_indices_right_angle():
 def test_corner_indices_gentle_bend():
     """A 10 deg bend is below the 30 deg default, so it is not a corner."""
     bend = np.radians(10.0)
-    stroke = as_stroke([(0.0, 0.0), (0.02, 0.0), (0.02 + 0.02 * np.cos(bend), 0.02 * np.sin(bend))])
+    stroke = as_stroke([
+        (0.0, 0.0),
+        (0.02, 0.0),
+        (0.02 + 0.02 * np.cos(bend), 0.02 * np.sin(bend))
+    ])
     assert len(corner_indices(stroke)) == 0
 
 
@@ -110,3 +116,45 @@ def test_resample_rejects_bad_spacing():
     """Spacing must be positive."""
     with pytest.raises(ValueError):
         resample(as_stroke([(0.0, 0.0), (0.01, 0.0)]), 0.0)
+
+
+SQUARE = [(0.0, 0.0), (0.02, 0.0), (0.02, 0.02), (0.0, 0.02)]
+
+
+def test_resample_closed_square_stitches_every_side_once():
+    """A 20 mm square at 5 mm spacing: 4 stitches per side, start not repeated."""
+    points = resample(as_stroke(SQUARE), 0.005, closed=True)
+    assert len(points) == 16
+    assert not np.allclose(points[0], points[-1])
+
+
+def test_resample_closed_includes_closing_gap():
+    """Every gap, including the one from the last point back to the first, is <= spacing."""
+    points = resample(as_stroke(SQUARE), 0.005, closed=True)
+    loop = np.vstack((points, points[:1]))
+    assert np.all(gaps(loop) <= 0.005 + 1e-12)
+
+
+def test_resample_closed_input_already_repeating_start():
+    """A loop that already ends at its start gives the same stitches."""
+    repeated = resample(as_stroke(SQUARE + [SQUARE[0]]), 0.005, closed=True)
+    plain = resample(as_stroke(SQUARE), 0.005, closed=True)
+    np.testing.assert_allclose(repeated, plain)
+
+
+def test_travel_directions_l_shape():
+    """Along +x the direction is 0, after the corner, along +y, it is pi / 2."""
+    points = resample(as_stroke([(0.0, 0.0), (0.02, 0.0), (0.02, 0.02)]), 0.01)
+    np.testing.assert_allclose(travel_directions(points), [0, 0, 0, np.pi / 2, np.pi / 2])
+
+
+def test_travel_directions_backwards():
+    """Moving along -x is pi (or -pi)."""
+    directions = travel_directions(as_stroke([(0.02, 0.0), (0.0, 0.0)]))
+    assert np.allclose(np.abs(directions), np.pi)
+
+
+def test_travel_directions_needs_two_points():
+    """One point has no direction."""
+    with pytest.raises(ValueError):
+        travel_directions(as_stroke([(0.0, 0.0)]))
