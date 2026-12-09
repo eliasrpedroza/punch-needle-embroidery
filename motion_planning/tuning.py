@@ -291,7 +291,7 @@ class VisionPipeline:
 
     def cv_pipeline(self, frame):
         """Perform full pipeline on one frame, return roi, mask, contours."""
-        _, roi = self.to_roi(frame)
+        _, roi = self.get_roi(frame)
         _, skel_path, cnts = self.run_ink(roi)
         return roi, skel_path, cnts
 
