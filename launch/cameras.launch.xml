@@ -1,10 +1,15 @@
-
 <launch>
+  <!-- Both RealSense D435i, their calibrated TFs (cam_calib_node), and optionally Foxglove.
+       Camera2 re-calibration: ros2 service call /cam_calib_node/calibrate_scene std_srvs/srv/Trigger -->
   <arg name="use_wrist_cam" default="true" description="start the wrist D435i (/camera/camera/...)"/>
   <arg name="use_scene_cam" default="true" description="start the scene D435i (/camera/camera2/...)"/>
   <arg name="wrist_serial" default="263022073683"/>
   <arg name="scene_serial" default="938422076824"/>
   <arg name="pointcloud" default="false" description="publish depth/color/points on both cameras"/>
+  <arg name="use_wrist_tf" default="$(var use_wrist_cam)" description="publish tool0 -> camera_link"/>
+  <arg name="use_scene_tf" default="$(var use_scene_cam)" description="publish base_link -> camera2_link"/>
+  <arg name="foxglove" default="false" description="also start the Foxglove bridge"/>
+  <arg name="foxglove_port" default="8765"/>
 
   <!-- Wrist D435i -->
   <group if="$(var use_wrist_cam)">
@@ -23,6 +28,18 @@
       <arg name="serial_no" value="'$(var scene_serial)'"/>
       <arg name="align_depth.enable" value="true"/>
       <arg name="pointcloud.enable" value="$(var pointcloud)"/>
+    </include>
+  </group>
+
+  <!-- Camera -> robot TFs from config/calib/*.calib (this node was created by Claude) -->
+  <node pkg="motion_planning" exec="cam_calib_node" name="cam_calib_node">
+    <param name="use_wrist_tf" value="$(var use_wrist_tf)"/>
+    <param name="use_scene_tf" value="$(var use_scene_tf)"/>
+  </node>
+
+  <group if="$(var foxglove)">
+    <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml">
+      <arg name="port" value="$(var foxglove_port)"/>
     </include>
   </group>
 </launch>
