@@ -17,8 +17,8 @@ def as_stroke(points, tolerance=1e-6):
     Drop rows that contain NaN or infinite values, as well as pts that repeat the prev pt (any pt
     closer than the tol). That way every segment between consecutive pts has a length.
 
-    :param points: sequence of (x, y) pts in metres
-    :param tolerance: dist in metres below which two points count as the same pt
+    :param points: sequence of (x, y) pts in meters
+    :param tolerance: dist in meters below which two points count as the same pt
     :return: (N, 2) float array (could have less pts then the inputted array)
     """
     stroke = np.asarray(points, dtype=float)
@@ -44,7 +44,7 @@ def stroke_length(stroke):
     Return the length of a stroke, measured along its pts.
 
     :param stroke: (N, 2) array from as_stroke
-    :return: total length in metres, 0.0 if less than two pts
+    :return: total length in meters, 0.0 if less than two pts
     """
     if len(stroke) < 2:
         return 0.0
@@ -158,3 +158,75 @@ def travel_directions(points):
     steps = np.diff(points, axis=0)
     headings = np.arctan2(steps[:, 1], steps[:, 0])
     return np.concatenate(([headings[0]], headings))
+
+# ................................................................................................
+# NOTE: DEFAULT SHAPES!!! + ability to translate and rotate them
+
+SHAPE_NAMES = ('line', 'circle', 'square', 'star', 'heart')
+
+
+def make_shape(name, size):
+    """
+    Return a generated shape as stroke centered on the origin.
+
+    :param name: one of the defult shape names
+    :param size: overall size of the shape in meters, depending on shape, could be line
+        length, circle diam, square side, star tip to tip diam, or heart width
+    :return: (stroke, closed), an (N, 2) array in meters and whether the shape is a loop
+    :raises ValueError: for an unknown name or a size that is not positive
+    """
+    if size <= 0:
+        raise ValueError(f'size must be positive, got {size}')
+    half = size / 2
+
+    if name == 'line':
+        # note how False bc is not a closed loop shape
+        return np.array([(-half, 0.0), (half, 0.0)]), False
+
+    if name == 'circle':
+        # 64 short straight sides -> each turn is 360 / 64 = 5.6 deg, which keeps us well
+        # under the 30 deg corner rule, so resample treats it as smooth
+        angles = np.linspace(0.0, 2 * np.pi, 64, endpoint=False)
+        return half * np.column_stack((np.cos(angles), np.sin(angles))), True
+
+    if name == 'square':
+        return np.array([(-half, -half), (half, -half), (half, half), (-half, half)]), True
+
+    if name == 'star':
+        # 10 corners going round all the way around, the first tip points up (+y) and  notches
+        # sit at 40% of the tip radius
+        angles = np.pi / 2 + np.arange(10) * np.pi / 5
+        radii = np.where(np.arange(10) % 2 == 0, half, 0.4 * half)
+        return np.column_stack((radii * np.cos(angles), radii * np.sin(angles))), True
+
+    if name == 'heart':
+        # Parametric heart curve, MathWorld "Heart Curve" eqs. (9)-(10), Citation [3].
+        # x runs from -16 to 16, so scale by size / 32 to get the width
+        t = np.linspace(0.0, 2 * np.pi, 200, endpoint=False)
+        x = 16 * np.sin(t) ** 3
+        y = 13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t)
+        # to center it vertically too
+        y = y - (y.max() + y.min()) / 2
+        return (size / 32) * np.column_stack((x, y)), True
+
+    raise ValueError(f'Unknown shape {name!r}, choose from {", ".join(SHAPE_NAMES)}')
+
+def place(stroke, center=(0.0, 0.0), rotation_deg=0.0):
+    """
+    Rot a stroke/shape ab the origin, then move it so the origin lands on center.
+
+    Allowing us to move the shape or rot it where the future GUI or parameters say.
+    Will be handled / kept in the boundary box with a later update.
+
+    :param stroke: (N, 2) array in meters
+    :param center: (x, y) in meters where the shape's origin should end up
+    :param rotation_deg: CCW rot in degs
+    :return: new (N, 2) array; the input is not changed
+    """
+    angle = np.radians(rotation_deg)
+    rotation = np.array([
+        [np.cos(angle), -np.sin(angle)],
+        [np.sin(angle), np.cos(angle)],
+    ])
+    # Points are rows, so multiply by the transposed rot matrix
+    return stroke @ rotation.T + np.asarray(center, dtype=float)
