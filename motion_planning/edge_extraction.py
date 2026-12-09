@@ -10,65 +10,32 @@ import argparse
 import yaml
 from rclpy.parameter import Parameter
 from rcl_interfaces.msg import ParameterDescriptor, IntegerRange, SetParametersResult
+from dataclasses import dataclass, asdict
+import tomlkit
+from pathlib import Path
 
 
+@dataclass
+class Config:
+    """Data class to load from TOML file"""
+    # Default instance values. Adding resolution params here could be helpful
+    T_low: int = 100
+    T_high: int = 200
+    aperture_idx: int = 0
+    gaussian_blurring: int = 5
 
+    @classmethod
+    def from_toml(cls, path):
+        """Read a TOML file into a Config (assumes integers)."""
+        data = tomlkit.parse(Path(path).read_text()).unwrap()
+        return cls(**{k: int(v) for k, v in data.items()})
 
-# basic processing pipeline helpers
-parser = argparse.ArgumentParser(description='Interactive Hysterisis Tuning')
-RESIZE = (256, 256)
-params = {
-    'Low T': [0, 800],
-    'High T': [0, 800]
-}
-window_threshold_name = 'Threshold Tuner'
-
-def load_test_jpeg(dir, resize, img_size=RESIZE):
-    """Load jpeg from file directory and return image read by cv2 (resize to stich res)."""
-    
-    img = cv2.imread(str(dir), 1)
-    if img is None:
-        raise
-    if resize:
-        img = cv2.resize(img, img_size)
-
-    return img
-
-def make_callback(name):
-    """Create a trackbar callback that keeps low < high."""
-    is_low = name.startswith('Low')
-    partner = name.replace('Low', 'High') if is_low else name.replace('High', 'Low')
-
-    def callback(val):
-        if is_low:
-            val = min(val, params[partner][0] - 1)
-        else:
-            val = max(val, params[partner][0] + 1)
-        val = max(0, min(val, params[name][1]))
-        params[name][0] = val
-        cv2.setTrackbarPos(name, window_threshold_name, val)
-    return callback
-
-def tune_edges():
-    apertures = [3,5,7]
-    cv2.namedWindow(window_threshold_name, cv2.WINDOW_NORMAL)
-    for name, (val, max) in params.items():
-        cv2.createTrackbar(name, window_threshold_name, val, max, make_callback(name))
-
-    frame = load_test_jpeg(dir='/jpegs/logo.jpeg', resize=False)
-
-    while True:
-        cfg.lower = (params['Low Y'][0],  params['Low Cr'][0],  params['Low Cb'][0])
-        cfg.upper = (params['High Y'][0], params['High Cr'][0], params['High Cb'][0])
-
-        key = cv2.waitKey(30) & 0xFF
-        if key == 27:
-            break
-        elif key == ord('s'):
-            cfg.save_toml(args.config)
-            print("Saved:", cfg)
-
-
+    def save_toml(self, path):
+        """Write the Config to a TOML file."""
+        p = Path(path)
+        doc = tomlkit.parse(p.read_text()) if p.exists() else tomlkit.document()
+        doc.update({k: int(v) for k, v in asdict(self).items()})
+        p.write_text(tomlkit.dumps(doc))
 
 
 class EdgeExtract(Node):
@@ -88,6 +55,16 @@ class EdgeExtract(Node):
         # Class attributes
         self.T_min = self.get_parameter('T_min').value
         self.T_max = self.get_parameter('T_max').value
+        self.cfg = Config.from_toml(Path('config/tuning_params.toml'))
+        self.parser = argparse.ArgumentParser(description='Interactive Hysterisis Tuning')
+        self.resize = (256, 256)
+        self.params = {
+            'T Low': [0, 800],
+            'T High': [0, 800],
+            'aperture_idx': [0,2],
+            'gaussian_blurring': [0,12]
+        }
+        self.window_threshold_name = 'Threshold Tuner'
 
         # Load saved vals from YAML when starting node
         self.load_from_yaml()
@@ -96,12 +73,83 @@ class EdgeExtract(Node):
         self.add_on_set_parameters_callback(self.on_parameter_change)
 
         # Subscribers
+        self._tune_cv_srv = self.create_service(Empty, 'tune_cv', self.tune_cv_callback)
 
         # Publishers
 
         # Services
 
         # Clients?
+
+
+
+    def load_test_jpeg(self, dir, do_resize=True):
+        """Load jpeg from file directory and return image read by cv2 (resize to stich res)."""
+        img = cv2.imread(str(dir), 1)
+        if img is None:
+            raise FileNotFoundError(f"Could not read {dir}")
+        if do_resize:
+            img = cv2.resize(img, self.resize)
+
+        return img
+
+    def make_callback(self, name):
+        """Create a trackbar callback that keeps low < high."""
+        is_low = 'Low' in name
+        is_pair = is_low or 'High' in name
+        partner = name.replace('Low', 'High') if is_low else name.replace('High', 'Low')
+
+        def callback(val):
+            if is_pair:
+                if is_low:
+                    val = min(val, self.params[partner][0] - 1)
+                else:
+                    val = max(val, self.params[partner][0] + 1)
+            val = max(0, min(val, self.params[name][1]))
+            self.params[name][0] = val
+            cv2.setTrackbarPos(name, self.window_threshold_name, val)
+        return callback
+
+    def tune_edges(self):
+        """Open tuning windows and sliders, save tuned params to TOML file."""
+        apertures = [3,5,7]
+        cv2.namedWindow(self.window_threshold_name, cv2.WINDOW_NORMAL)
+        for name, (val, max) in self.params.items():
+            cv2.createTrackbar(name, self.window_threshold_name, val, max, self.make_callback(name))
+
+        frame = self.load_test_jpeg(dir='/jpegs/logo.jpeg', resize=False)
+        print(f"Keys: q = quit (without saving), s = save to config file")
+
+        while True:
+            self.cfg.T_low = (self.params['T Low'])
+            self.cfg.T_high = (self.params['T High'])
+            self.cfg.aperture_idx = (self.params['aperture_idx'])
+            self.cfg.gaussian_blurring = (self.params['gaussian_blurring'])
+        
+            # Run edge detection pipeline, ensure gaussian blurring kernal is odd
+            if gaussian_blurring > 0:
+                frame = cv2.GaussianBlur(frame, (2 * Gaussian_Blurring + 1, 2 * Gaussian_Blurring + 1), 0);
+                
+            apertureSize = apertures[aperture_index]                
+            edges = cv2.Canny(frame, lower_thresh, upper_thresh, apertureSize=apertureSize)   
+            cv2.imshow("Trackbars", edges)
+
+            key = cv2.waitKey(30) & 0xFF
+            if key == 27:
+                break
+            elif key == ord('s'):
+                self.cfg.save_toml(Path('config/tuning_params.toml'))
+                print("Saved:", self.cfg)
+
+    def edge_cv_pipeline(self, frame):
+        pass
+
+
+
+
+
+
+
 
 
     def declare_int_slider(self, name, default, min, max, description, step=1):
