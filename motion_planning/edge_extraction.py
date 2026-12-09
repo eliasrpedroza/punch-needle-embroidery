@@ -1,25 +1,39 @@
-"""Run edge extraction on cv color images to copy a drawn path."""
-# citation for https://cvexplained.wordpress.com/2020/06/01/edge-detection/
-import numpy as np
-import rclpy
-from rclpy.executors import ExternalShutdownException
-from rclpy.node import Node
-from cv_bridge import CvBridge
-import cv2
-import argparse
-import yaml
-from rclpy.parameter import Parameter
-from rcl_interfaces.msg import ParameterDescriptor, IntegerRange, SetParametersResult
-from dataclasses import dataclass, asdict
-import tomlkit
-from std_srvs.srv import Empty
+"""ROS node serving the ink-skeleton vision pipeline, with cv2 approval and live tuning."""
+import queue
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
+
+import cv2
+import rclpy
 from ament_index_python.packages import get_package_share_directory
-from tuning import Config, VisionPipeline
+from cv_bridge import CvBridge
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+from std_srvs.srv import Empty
+
+from motion_planning_msgs.srv import GetSkeleton
+from motion_planning.tuning import Tuner, VisionPipeline
+
+
+# ai citation
+@dataclass
+class Job:
+    """Handoff from service callback (executor thread) to GUI loop (main thread)."""
+    kind: str
+    frame: object = None
+    header: object = None
+    done: threading.Event = field(default_factory=threading.Event)
+    cancelled: bool = False
+    status: str=''
+    skeleton: object = None
 
 
 class EdgeExtract(Node):
-    """docstring"""
+    """Serves the get skeleton and tune sv services, runs cv pipeline."""
 
     def __init__(self):
         """docstring"""
@@ -28,23 +42,86 @@ class EdgeExtract(Node):
         # Cv bridge to subscribe to realsense topics
         self.bridge = CvBridge()
 
+        # Parameters
+        self.declare_parameter('image_topic', 'roi_image')
+        self.declare_parameter('box_length', 0.20) # meters
+        self.declare_parameter('stitch_length', 0.006) # meters
+        self.declare_parameter('pix_per_stitch', 5)
+        self.declare_parameter('approval_timeout', 120.0)
+        self.declare_parameter('tune_mode', 'process')
+        img_topic = self.get_parameter('image_topic').value
+        box_side_pix = round(self.get_parameter('box_length').value
+                             * self.get_parameter('pix_per_stitch').value
+                             / self.get_parameter('stitch_length').value)
+
         # Class attributes
         # ai citation
         share_dir = Path(get_package_share_directory('motion_planning'))
         self.config_path = share_dir / 'config' / 'tuning_params.toml'
         # end ai citation
-        self.pipe = VisionPipeline(config_path=self.config_path)
-        self.cfg = Config.from_toml(self.config_path)
+        self.pipe = VisionPipeline(self.config_path, box_side_pix=box_side_pix)
+        self.tuner = Tuner(self.pipe, image_path=share_dir / 'jpegs' / 'logo.jpeg', img_dir=share_dir / 'jpegs')
 
+        # State shared among threads
+        self.jobs = queue.Queue()
+        self._lock = threading.Lock()
+        self._latest_msg = None
+        self._tuning = False
+
+        self.mecbg = MutuallyExclusiveCallbackGroup()
+        self.recbg = ReentrantCallbackGroup()
+        
         # Subscribers
-        self._tune_cv_srv = self.create_service(Empty, 'tune_cv', self.tune_cv_callback)
+        # adjust this to match the posted projection image file
+        self.create_subscription(Image, img_topic, self.image_callback, qos_profile_sensor_data, callback_group=self.mecbg)
 
         # Publishers
 
         # Services
+        self._tune_cv_srv = self.create_service(Empty, 'tune_cv', self.tune_cv_callback, callback_group=self.recbg)
+        self._get_skeleton_srv = self.create_service(GetSkeleton, 'get_skeleton', self.get_skeleton_callback, callback_group=self.recbg)
 
         # Clients?
 
+
+    # executor thread callbacks
+    def image_callback(self, msg):
+        """Keep the newest roi image."""
+
+    def img_to_cv2(self):
+        """Return the newest roi image in cv2 format using the bridge."""
+
+    def get_skeleton_callback(self, request, response):
+        """Queue a get skeleton job, wait for GUI thread to finish, then return approved mask."""
+
+    def tune_cv_callback(self, request, response):
+        """Start the tuner on the latest frame, return immediately."""
+
+    # main thread
+    def gui_loop(self):
+        """Run jobs in the job queue one at a time."""
+        while rclpy.ok():
+            try:
+                job = self.jobs.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if job.cancelled:
+                job.done.set()
+                continue
+
+        try:
+            if job.kind == 'tune':
+                self.run_tune(job)
+            else:
+                self.run_skeleton(job)
+        except Exception as e:
+            self.get_logger().error(f'{job.kind} job failed with {e}')
+            job.status = 'error'
+        finally:
+            if job.kind == 'tune':
+                with self._lock:
+                    self._tuning = False
+            job.done.set()
 
 
    
