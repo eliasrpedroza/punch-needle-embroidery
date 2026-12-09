@@ -12,6 +12,7 @@ from rclpy.parameter import Parameter
 from rcl_interfaces.msg import ParameterDescriptor, IntegerRange, SetParametersResult
 from dataclasses import dataclass, asdict
 import tomlkit
+from std_srvs.srv import Empty
 from pathlib import Path
 
 
@@ -59,8 +60,8 @@ class EdgeExtract(Node):
         self.parser = argparse.ArgumentParser(description='Interactive Hysterisis Tuning')
         self.resize = (256, 256)
         self.params = {
-            'T Low': [0, 800],
-            'T High': [0, 800],
+            'T Low': [self.cfg.T_low, 800],
+            'T High': [self.cfg.T_high, 800],
             'aperture_idx': [0,2],
             'gaussian_blurring': [0,12]
         }
@@ -117,22 +118,25 @@ class EdgeExtract(Node):
         for name, (val, max) in self.params.items():
             cv2.createTrackbar(name, self.window_threshold_name, val, max, self.make_callback(name))
 
-        frame = self.load_test_jpeg(dir='/jpegs/logo.jpeg', resize=False)
+        frame = self.load_test_jpeg(dir='jpegs/logo.jpeg', do_resize=False)
         print(f"Keys: q = quit (without saving), s = save to config file")
 
         while True:
-            self.cfg.T_low = (self.params['T Low'])
-            self.cfg.T_high = (self.params['T High'])
-            self.cfg.aperture_idx = (self.params['aperture_idx'])
-            self.cfg.gaussian_blurring = (self.params['gaussian_blurring'])
+            self.cfg.T_low = self.params['T Low'][0]
+            self.cfg.T_high = self.params['T High'][0]
+            self.cfg.aperture_idx = self.params['aperture_idx']
+            self.cfg.gaussian_blurring = self.params['gaussian_blurring'][0]
         
             # Run edge detection pipeline, ensure gaussian blurring kernal is odd
-            if gaussian_blurring > 0:
-                frame = cv2.GaussianBlur(frame, (2 * Gaussian_Blurring + 1, 2 * Gaussian_Blurring + 1), 0);
-                
-            apertureSize = apertures[aperture_index]                
-            edges = cv2.Canny(frame, lower_thresh, upper_thresh, apertureSize=apertureSize)   
-            cv2.imshow("Trackbars", edges)
+            k = self.cfg.gaussian_blurring
+            if k > 0:
+                blurred = cv2.GaussianBlur(frame, (2 * k + 1, 2 * k + 1), 0)
+            else:
+                blurred = frame
+
+            apertureSize = apertures[self.cfg.aperture_idx]                
+            edges = cv2.Canny(blurred, self.cfg.T_low, self.cfg.T_high, apertureSize=apertureSize)   
+            cv2.imshow(self.window_threshold_name, edges)
 
             key = cv2.waitKey(30) & 0xFF
             if key == 27:
@@ -140,6 +144,8 @@ class EdgeExtract(Node):
             elif key == ord('s'):
                 self.cfg.save_toml(Path('config/tuning_params.toml'))
                 print("Saved:", self.cfg)
+
+        cv2.destroyAllWindows
 
     def edge_cv_pipeline(self, frame):
         pass
@@ -152,45 +158,45 @@ class EdgeExtract(Node):
 
 
 
-    def declare_int_slider(self, name, default, min, max, description, step=1):
-        """Helper to create rqt_reconfigure sliders."""
-        descriptor = ParameterDescriptor(description=description, 
-                                         integer_range=[IntegerRange(from_value=min, to_value=max, step=step)])
-        self.declare_parameter(name, default, descriptor)
+    # def declare_int_slider(self, name, default, min, max, description, step=1):
+    #     """Helper to create rqt_reconfigure sliders."""
+    #     descriptor = ParameterDescriptor(description=description, 
+    #                                      integer_range=[IntegerRange(from_value=min, to_value=max, step=step)])
+    #     self.declare_parameter(name, default, descriptor)
 
-    def on_param_change(self, params):
-        """Helper to update params when slider is moved in rqt_reconfigure."""
-        overrides = {}
-        for param in params:
-            if hasattr(self, param.name):
-                setattr(self, param.name, param.value)
-            overrides[param.name] = param.value
-            self.get_logger().info(f"Updated {param.name} to {param.value}")
+    # def on_param_change(self, params):
+    #     """Helper to update params when slider is moved in rqt_reconfigure."""
+    #     overrides = {}
+    #     for param in params:
+    #         if hasattr(self, param.name):
+    #             setattr(self, param.name, param.value)
+    #         overrides[param.name] = param.value
+    #         self.get_logger().info(f"Updated {param.name} to {param.value}")
 
-        # Auto save
-        if not self.loading_from_yaml:
-            self.save_to_yaml(updated_overrides=overrides)
+    #     # Auto save
+    #     if not self.loading_from_yaml:
+    #         self.save_to_yaml(updated_overrides=overrides)
 
-    def load_from_yaml(self):
-        """Manually loads yaml params."""
-        # Assume yaml exists and params exist within yaml
-        with open(self.yaml_path, 'r') as f:
-            data = yaml.safe_load(f)
+    # def load_from_yaml(self):
+    #     """Manually loads yaml params."""
+    #     # Assume yaml exists and params exist within yaml
+    #     with open(self.yaml_path, 'r') as f:
+    #         data = yaml.safe_load(f)
 
-        ros_params = data.get(self.get_name(), {})
+    #     ros_params = data.get(self.get_name(), {})
 
-    def save_to_yaml(self, updated_overrides=None):
-        """Rewrite yaml with updated parameters."""
-        # Save the current parameter dict before checking overrides
-        param_dict = {name: param.value for name, param in self.parameters.items()}
+    # def save_to_yaml(self, updated_overrides=None):
+    #     """Rewrite yaml with updated parameters."""
+    #     # Save the current parameter dict before checking overrides
+    #     param_dict = {name: param.value for name, param in self.parameters.items()}
 
-        if updated_overrides is not None:
-            param_dict.update(updated_overrides)
+    #     if updated_overrides is not None:
+    #         param_dict.update(updated_overrides)
 
-        yaml_format = {self.get_name(): {'ros_parameters': param_dict}}
+    #     yaml_format = {self.get_name(): {'ros_parameters': param_dict}}
 
-        with open(self.yaml_path, 'w') as f:
-            yaml.safe_dump(yaml_format, f, default_flow_style=False)
+    #     with open(self.yaml_path, 'w') as f:
+    #         yaml.safe_dump(yaml_format, f, default_flow_style=False)
 
 def main(args=None):
     """Spin node until user interrupt."""

@@ -14,6 +14,8 @@ setup(
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.*')),
         ('share/' + package_name + '/config', glob('config/*.yaml')),
+        ('share/' + package_name + '/config', glob('config/*.toml')),
+        ('share/' + package_name + '/jpegs', glob('jpegs/*')),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],
@@ -28,6 +30,7 @@ setup(
             'pattern_node = motion_planning.pattern_node:main',
             'platform_localizer = motion_planning.platform_localizer:main',
             'stitch_node = motion_planning.stitch_node:main',
+            'edge_extraction = motion_planning.edge_extraction:main',
         ],
     },
     extras_require={
