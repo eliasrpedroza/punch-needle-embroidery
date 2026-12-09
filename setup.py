@@ -28,7 +28,7 @@ setup(
             'stitch_node = motion_planning.stitch_node:main',
             'gui = motion_planning.gui:main',
             'platform_node = motion_planning.platform_node:main',
-            'pattern = motion_planning.pattern:main'
+            'pattern_node = motion_planning.pattern_node:main',
         ],
     },
     extras_require={

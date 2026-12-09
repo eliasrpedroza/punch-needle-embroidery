@@ -1,5 +1,5 @@
 """
-Turns designs into a grid of stitch points for the punch needle.
+Turns designs into a sequence of stitch points for the punch needle.
 
 A pattern is made from strokes (continuous lines) the needle follows. These will be stored as an
 (N, 2) numpy array of x, y points (in m) that sit rel to the fabric frame (center of the fabric /
