@@ -26,7 +26,8 @@ setup(
         'console_scripts': [
             'pick_node = motion_planning.pick_node:main',
             'stitch_node = motion_planning.stitch_node:main',
-            'gui = motion_planning.gui:main'
+            'gui = motion_planning.gui:main',
+            'platform_node = motion_planning.platform_node:main'
         ],
     },
     extras_require={

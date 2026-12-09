@@ -138,7 +138,7 @@ class PlatformNode(Node):
         self.bound_plane_publisher.publish(self.bound_msg)
 
         # Inverse projection
-        # BEGIN_CITATION [2a]
+        # BEGIN_CITATION [2b]
         # camera <- platform, for the warp
         T_base_cam = np.eye(4)
         T_base_cam[:3, :3] = Rotation.from_quat([rotation.x, rotation.y, rotation.z, rotation.w]).as_matrix()
