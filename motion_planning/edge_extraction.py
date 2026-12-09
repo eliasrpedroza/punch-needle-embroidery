@@ -14,6 +14,7 @@ from dataclasses import dataclass, asdict
 import tomlkit
 from std_srvs.srv import Empty
 from pathlib import Path
+from ament_index_python.packages import get_package_share_directory
 
 
 @dataclass
@@ -54,9 +55,14 @@ class EdgeExtract(Node):
         self.declare_int_slider('T_max', 800, 0, 800, 'Maximum Hysterisis Threshold')
         
         # Class attributes
+        # ai citation
+        share_dir = Path(get_package_share_directory('motion_planning'))
+        self.config_path = share_dir / 'config' / 'tuning_params.toml'
+        self.image_path = share_dir / 'jpegs' / 'logo.jpeg'
+        # end ai citation
+        self.cfg = Config.from_toml(self.config_path)
         self.T_min = self.get_parameter('T_min').value
         self.T_max = self.get_parameter('T_max').value
-        self.cfg = Config.from_toml(Path('config/tuning_params.toml'))
         self.parser = argparse.ArgumentParser(description='Interactive Hysterisis Tuning')
         self.resize = (256, 256)
         self.params = {
@@ -118,7 +124,7 @@ class EdgeExtract(Node):
         for name, (val, max) in self.params.items():
             cv2.createTrackbar(name, self.window_threshold_name, val, max, self.make_callback(name))
 
-        frame = self.load_test_jpeg(dir='jpegs/logo.jpeg', do_resize=False)
+        frame = self.load_test_jpeg(dir=self.image_path, do_resize=False)
         print(f"Keys: q = quit (without saving), s = save to config file")
 
         while True:
@@ -142,7 +148,7 @@ class EdgeExtract(Node):
             if key == 27:
                 break
             elif key == ord('s'):
-                self.cfg.save_toml(Path('config/tuning_params.toml'))
+                self.cfg.save_toml(self.config_path)
                 print("Saved:", self.cfg)
 
         cv2.destroyAllWindows
