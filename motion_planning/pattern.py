@@ -7,6 +7,7 @@ at the midpoint of the mounts april tags). Every source, including generated sha
 mask, and generated drawings, becomes clean and ordered strokes.
 """
 
+import cv2
 import numpy as np
 
 
@@ -235,6 +236,63 @@ def is_closed(stroke, close_tolerance):
         return False
     return bool(np.linalg.norm(stroke[-1] - stroke[0]) <= close_tolerance)
 
+
+def simplify(stroke, tolerance, closed=False):
+    """
+    Straighten the small wobbles and pixel staircases out of a the sharpie's stroke.
+
+    Use OpenCV's approxPolyDP to keep only the pts needed so that the simplified
+    line never strays more than tol from the original. This way a staircase of pixels
+    becomes one straight segment, while real corners are kept.
+
+    :param stroke: (N, 2) ordered pts in m
+    :param tolerance: largest allowed dist in m from the og line
+    :param closed: True if the stroke is a loop
+    :return: (M, 2) array with M <= N points
+    """
+    if len(stroke) < 3:
+        return stroke.copy()
+    # give 32-bit floats shaped (N, 1, 2) to OpenCV
+    curve = stroke.astype(np.float32).reshape(-1, 1, 2)
+    simple = cv2.approxPolyDP(curve, tolerance, closed)
+    return simple.reshape(-1, 2).astype(float)
+
+
+def strokes_from_points(points, spacing, max_gap, simplify_tolerance,
+                        ordered=False, min_length=None, corner_angle_deg=30.0):
+    """
+    Turn raw line pts (for example from CV) into stitch ready strokes.
+
+    Steps -> clean the pts, put them in order (or, if they already are,
+    split them at big gaps), drop short stray strokes, simplify each stroke,
+    then resample it at the stitch spacing.
+
+    :param points: (N, 2) pts in meters, in the fabric frame
+    :param spacing: largest dist between stitches, in meters
+    :param max_gap: largest gap in meters that still counts as the same line,
+        also how close the two ends of a loop must be
+    :param simplify_tolerance: check out simplify, in meters
+    :param ordered: True if the pts already run along the line in order
+    :param min_length: strokes shorter than this are dropped, in meters
+        (default: two stitches)
+    :param corner_angle_deg: check out resample
+    :return: list of (stitch_points, closed) tuples, one per stroke
+    """
+    if min_length is None:
+        min_length = 2 * spacing
+    cleaned = as_stroke(points)
+    raw_strokes = split_at_gaps(cleaned, max_gap) if ordered else order_points(cleaned, max_gap)
+
+    result = []
+    for stroke in raw_strokes:
+        # Clean again bc ordering can put a repeated pixel right next to itself
+        stroke = as_stroke(stroke)
+        if stroke_length(stroke) < min_length:
+            continue
+        closed = is_closed(stroke, max_gap)
+        stroke = simplify(stroke, simplify_tolerance, closed)
+        result.append((resample(stroke, spacing, corner_angle_deg, closed), closed))
+    return result
 
 # ................................................................................................
 # NOTE: DEFAULT SHAPES!!! + ability to translate and rotate them

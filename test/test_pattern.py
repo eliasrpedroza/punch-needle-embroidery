@@ -6,7 +6,8 @@ import pytest
 
 from motion_planning.pattern import (
     as_stroke, corner_indices, is_closed, make_shape, order_points, place,
-    resample, SHAPE_NAMES, split_at_gaps, stroke_length, travel_directions
+    resample, SHAPE_NAMES, simplify, split_at_gaps, strokes_from_points,
+    stroke_length, travel_directions
 )
 
 
@@ -275,3 +276,69 @@ def test_is_closed_open_line_and_tiny_stroke():
     """A line is not a loop, and neither is a dash shorter than twice the tolerance."""
     assert not is_closed(as_stroke([(0.0, 0.0), (0.05, 0.0)]), 0.004)
     assert not is_closed(as_stroke([(0.0, 0.0), (0.002, 0.0), (0.0, 0.001)]), 0.004)
+
+
+def pixel_line(length_px=100, slope=0.5, metres_per_px=0.0005):
+    """Return a sloped line the way a camera image gives it: a staircase of pixels."""
+    x = np.arange(length_px)
+    y = np.round(x * slope)
+    return np.column_stack((x, y)) * metres_per_px
+
+
+def test_pixel_staircase_has_fake_corners():
+    """Without simplify, the pixel steps look like many sharp corners."""
+    assert len(corner_indices(as_stroke(pixel_line()))) > 0
+
+
+def test_simplify_straightens_staircase():
+    """Simplify turns the staircase into one straight segment and keeps its ends."""
+    stair = as_stroke(pixel_line())
+    simple = simplify(stair, tolerance=0.0005)
+    assert len(simple) == 2
+    np.testing.assert_allclose(simple[[0, -1]], stair[[0, -1]], atol=1e-6)
+
+
+def test_simplify_keeps_real_corner():
+    """A dense L shape keeps its corner."""
+    bottom = np.column_stack((np.linspace(0.0, 0.02, 41), np.zeros(41)))
+    side = np.column_stack((np.full(40, 0.02), np.linspace(0.0005, 0.02, 40)))
+    simple = simplify(as_stroke(np.vstack((bottom, side))), tolerance=0.0005)
+    assert any(np.allclose(p, (0.02, 0.0), atol=1e-6) for p in simple)
+
+
+def test_strokes_from_points_shuffled_pixel_line():
+    """Shuffled pixels of a sloped line give one open, smooth, evenly stitched stroke."""
+    strokes = strokes_from_points(shuffled(pixel_line()), spacing=0.005,
+                                  max_gap=0.002, simplify_tolerance=0.0005)
+    assert len(strokes) == 1
+    points, closed = strokes[0]
+    assert not closed
+    assert len(corner_indices(points)) == 0
+    assert np.all(gaps(points) <= 0.005 + 1e-9)
+
+
+def test_strokes_from_points_circle_is_closed():
+    """Shuffled points around a circle give one loop."""
+    angles = np.linspace(0.0, 2 * np.pi, 200, endpoint=False)
+    circle = 0.02 * np.column_stack((np.cos(angles), np.sin(angles)))
+    strokes = strokes_from_points(shuffled(circle), spacing=0.005,
+                                  max_gap=0.002, simplify_tolerance=0.0002)
+    assert len(strokes) == 1
+    assert strokes[0][1]
+
+
+def test_strokes_from_points_drops_stray_point():
+    """A lone speck far from the line is not stitched."""
+    points = np.vstack((pixel_line(), [(0.1, 0.1)]))
+    strokes = strokes_from_points(shuffled(points), spacing=0.005,
+                                  max_gap=0.002, simplify_tolerance=0.0005)
+    assert len(strokes) == 1
+
+
+def test_strokes_from_points_ordered_with_gap():
+    """Ordered points with a 10 mm jump become two strokes."""
+    line = np.column_stack((np.linspace(0.0, 0.02, 41), np.zeros(41)))
+    points = np.vstack((line, line + (0.03, 0.0)))
+    strokes = strokes_from_points(points, spacing=0.005, max_gap=0.002,
+                                  simplify_tolerance=0.0005, ordered=True)
+    assert len(strokes) == 2
