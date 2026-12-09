@@ -76,7 +76,7 @@ class Tuner:
                     val = max(val, self.params[partner][0] + 1)
             val = max(0, min(val, self.params[name][1]))
             self.params[name][0] = val
-            cv2.setTrackbarPos(name, self.window_threshold_name, val)
+            cv2.setTrackbarPos(name, WINDOW_NAME, val)
         return callback
 
     def tune_edges(self):
@@ -85,7 +85,7 @@ class Tuner:
         for name, (val, max) in self.params.items():
             cv2.createTrackbar(name, WINDOW_NAME, val, max, self.make_callback(name))
 
-        frame = self.load_test_jpeg(dir=self.image_path, do_resize=False)
+        frame = load_test_jpeg(dir=self.image_path, do_resize=False)
         print(f"Keys: ESC = quit (without saving), s = save to config file")
 
         while True:
