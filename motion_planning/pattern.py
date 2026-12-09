@@ -221,6 +221,7 @@ def order_points(points, max_gap):
     return strokes
 # END CITATION [2c]
 
+
 def is_closed(stroke, close_tolerance):
     """
     Decide whether a stroke is a loop.
@@ -293,6 +294,7 @@ def strokes_from_points(points, spacing, max_gap, simplify_tolerance,
         stroke = simplify(stroke, simplify_tolerance, closed)
         result.append((resample(stroke, spacing, corner_angle_deg, closed), closed))
     return result
+
 
 # ................................................................................................
 # NOTE: DEFAULT SHAPES!!! + ability to translate and rotate them

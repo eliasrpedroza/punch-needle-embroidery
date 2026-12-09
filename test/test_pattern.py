@@ -1,14 +1,13 @@
 # Code Reviewed by Claude
 """Unit tests for the pattern library, motion_planning/pattern.py."""
 
-import numpy as np
-import pytest
-
 from motion_planning.pattern import (
     as_stroke, corner_indices, is_closed, make_shape, order_points, place,
-    resample, SHAPE_NAMES, simplify, split_at_gaps, strokes_from_points,
-    stroke_length, travel_directions
+    resample, SHAPE_NAMES, simplify, split_at_gaps, stroke_length,
+    strokes_from_points, travel_directions
 )
+import numpy as np
+import pytest
 
 
 def test_as_stroke_keeps_clean_points():
