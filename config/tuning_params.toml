@@ -1,0 +1,4 @@
+T_low = 200
+T_high = 600
+aperture_idx = 0
+gaussian_blurring = 6
