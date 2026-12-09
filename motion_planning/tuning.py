@@ -11,6 +11,12 @@ from ament_index_python.packages import get_package_share_directory
 
 WINDOW_NAME = "Threshold Tuner"
 APERTURES = [3, 5, 7]
+PIX_PER_STITCH = 5
+STITCH_LENGTH = 0.006 # m
+PIX_PER_M = PIX_PER_STITCH / STITCH_LENGTH
+BOX_LENGTH = 0.20 # m
+BOX_SIDE_PIX = round(BOX_LENGTH * PIX_PER_M)
+
 
 @dataclass
 class Config:
@@ -35,13 +41,13 @@ class Config:
         p.write_text(tomlkit.dumps(doc))
 
 
-def load_test_jpeg(self, dir, do_resize=True):
+def load_test_jpeg(dir, do_resize=True, size=(256, 256)):
     """Load jpeg from file directory and return image read by cv2 (resize to stich res)."""
     img = cv2.imread(str(dir), 1)
     if img is None:
         raise FileNotFoundError(f"Could not read {dir}")
     if do_resize:
-        img = cv2.resize(img, self.resize)
+        img = cv2.resize(img, size)
     return img
 
 
@@ -79,6 +85,69 @@ class Tuner:
             cv2.setTrackbarPos(name, WINDOW_NAME, val)
         return callback
 
+    def extract_ink(self, bgr_roi, bgr_frame, k_size=3, blur=3, block=31, C=10, min_area=50):
+        """Return dictionary of binary masks showing processing stages."""
+        stages = {}
+        stages["1_raw"] = bgr_frame.copy()
+        stages["2_resized"] = bgr_roi.copy()
+
+        # Blurring to reduce noise from fabric
+        gray = cv2.medianBlur(cv2.cvtColor(bgr_roi, cv2.COLOR_BGR2GRAY), 2*blur+1)
+        stages["3_medianBlur"] = gray.copy()
+
+        # mask with adaptive threshold
+        mask = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, C)
+        stages["4_adaptiveThreshold"] = mask.copy()
+
+        # apply morphology
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_size, k_size))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        stages["5_morphOpen"] = mask.copy()
+
+        # remove contours below threshold
+        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not cnts:
+            return stages, None
+
+        true_cnts = []
+        for c in cnts:
+            if cv2.contourArea(c) < min_area:
+                true_cnts.append(c)
+                cv2.drawContours(mask, [c], -1, 0, thickness=cv2.FILLED)
+
+        stages["6_contours"] = mask.copy()
+
+        return stages, mask, true_cnts
+
+
+
+    def cv_pipeline(self, frame, width=800, blur=3, block=33, C=10, min_area=50):
+        # get the roi from the frame (just a resize from the passed projection)
+        roi = cv2.resize(frame, (BOX_SIDE_PIX, BOX_SIDE_PIX), interpolation=cv2.INTER_AREA)
+
+        # run ink extraction mask
+        stages, mask, cnts = self.extract_ink(roi, frame)
+
+        # draw a clean silhouette on a copy to preserve roi data
+        roi_copy = roi.copy()
+
+        if "6_contours" in stages:
+            cv2.drawContours(roi_copy, [cnts], -1, (0, 255, 0), -1)
+            silhouette = stages["6_contours"]
+        else:
+            silhouette = np.zeros(roi.shape[:2], dtype=np.uint8)
+
+        cv2.imshow("Raw img", frame)
+        cv2.imshow("Final Masked img", silhouette)
+
+        # Uncomment to look at the stages of the vision processing
+        for stage_name, stage_mask in stages.items():
+            cv2.imshow(stage_name, stage_mask)
+        
+
+        return roi, silhouette, frame
+    
+
     def tune_edges(self):
         """Open tuning windows and sliders, save tuned params to TOML file."""
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
@@ -103,7 +172,8 @@ class Tuner:
 
             apertureSize = APERTURES[self.cfg.aperture_idx]                
             edges = cv2.Canny(blurred, self.cfg.T_low, self.cfg.T_high, apertureSize=apertureSize)   
-            cv2.imshow(WINDOW_NAME, edges)
+            edges_bgr = cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
+            cv2.imshow(WINDOW_NAME, np.hstack((frame, edges_bgr)))
 
             key = cv2.waitKey(30) & 0xFF
             if key == 27:
@@ -112,7 +182,7 @@ class Tuner:
                 self.cfg.save_toml(self.config_path)
                 print("Saved:", self.cfg)
 
-        cv2.destroyAllWindows
+        cv2.destroyAllWindows()
 
     
 
