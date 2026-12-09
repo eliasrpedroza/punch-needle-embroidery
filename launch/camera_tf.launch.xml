@@ -1,13 +1,12 @@
+<!-- This launch file is created by Claude alongside with the cam calib node -->
 <launch>
-  <!-- Camera -> robot TFs from calibration. -->
-  <arg name="use_wrist_tf" default="true" description="publish tool0 -> camera_link (hand-eye)"/>
-  <arg name="use_scene_tf" default="false" description="publish base_link -> camera2_link for the calibrated scene camera"/>
+  <!-- Camera -> robot TFs from config/calib/*.calib, and the camera2 re-calibration service
+       (ros2 service call /cam_calib_node/calibrate_scene std_srvs/srv/Trigger). -->
+  <arg name="use_wrist_tf" default="true" description="publish tool0 -> camera_link (wrist hand-eye)"/>
+  <arg name="use_scene_tf" default="true" description="publish base_link -> camera2_link (scene camera)"/>
 
-  <node pkg="easy_handeye2" exec="handeye_publisher" name="wrist_handeye_publisher" if="$(var use_wrist_tf)">
-    <param name="name" value="ur7e_wrist_d435i"/>
-  </node>
-
-  <node pkg="easy_handeye2" exec="handeye_publisher" name="scene_handeye_publisher" if="$(var use_scene_tf)">
-    <param name="name" value="ur7e_scene_d435i"/>
+  <node pkg="motion_planning" exec="cam_calib_node" name="cam_calib_node">
+    <param name="use_wrist_tf" value="$(var use_wrist_tf)"/>
+    <param name="use_scene_tf" value="$(var use_scene_tf)"/>
   </node>
 </launch>
