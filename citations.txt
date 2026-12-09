@@ -1,21 +1,7 @@
-[1] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used On: 11/08/2026.
-    Edited with AI Transcript: ai_citations/motion_planner_test.txt
-    Core of test/test_motion_planner.py: waiting until move_group, the arm
-    controller and move_group's robot state are ready, the wait_for and
-    run_async helpers, and the pose-reached test.
+[1]
 
-[2] ChatGPT. OpenAI. Used on: 11/08/2026. Used in robot_state.py to call
-    GetPositionIK.Request() with the correct syntax.
+[2] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used On: 12/08/2026.
+    Helped with writing test for pattern.py.
 
-[3] MoveIt 2 Tutorials, /motion_planning_python_api_planning_scene.py/.
-    GitHub: https://github.com/moveit/moveit2_tutorials/blob/<commit-SHA>/doc/examples/motion_planning_python_api/scripts/motion_planning_python_api_planning_scene.py#L135
-    Accessed on: 11/09/2026. Used as a reference for constructing collision objects and updating the planning scene.
 
-[4] ChatGPT. OpenAI. Used on: 11/09/2026. Used in planning_scene.py to review code for mistakes.
 
-[5] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used on: 11/10/2026.
-    Following the Simple Git Workflow. Hint on getting MoveIt to render the scene
-    (table, object, and obstacle). Polished MotionPlanningInterface docstrings. Resolved
-    flake8/pep257 errors in planning_scene.py and motion_planner.py.
-
-[6] ChatGPT. OpenAI. Used on: 11/10/2026. Used to write test_plan_into_obstacle_fails().

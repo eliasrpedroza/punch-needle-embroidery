@@ -27,7 +27,7 @@ def as_stroke(points, tolerance=1e-6):
         raise ValueError(f'Expected (x, y) pts, got an array of shape {stroke.shape}')
 
     # Only keep the rows where both x and y are real #'s
-    stroke = stroke[np.all(np.isinfinite(stroke), axis=1)]
+    stroke = stroke[np.all(np.isfinite(stroke), axis=1)]
     if len(stroke) < 2:
         return stroke
 
