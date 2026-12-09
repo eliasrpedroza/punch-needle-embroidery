@@ -55,7 +55,7 @@ class Stitch(Node):
         self.declare_parameter('stitch_clearance', 0.003)
         self.declare_parameter('travel_clearance', 0.02)
         self.declare_parameter('stitch_length', 0.004)
-        self.declare_parameter('stitch_origin', [0.0, 0.0, 0.0])
+        self.declare_parameter('stitch_origin', [0.0, 0.0, -0.02])
         self.declare_parameter('calibration_spacing', 0.02)
 
         self.needle_offset = self.get_parameter('needle_offset').value
@@ -324,7 +324,7 @@ class Stitch(Node):
 
             # Move down until fabric contact
             contact_result = await self.planner.plan_until_contact(
-                [Pose(position=Point(x=px,y=py,z=z - self.stitch_depth / 3))],orientation=orientation,
+                [Pose(position=Point(x=px,y=py,z=z - self.stitch_depth / 2))],orientation=orientation,
                 max_velocity_scaling_factor=0.01,max_acceleration_scaling_factor=0.01,tool='needle',execute=True
             )
 
