@@ -1,9 +1,10 @@
+# Code Reviewed by Claude
 """Unit tests for the pattern library, motion_planning/pattern.py."""
 
 import numpy as np
 import pytest
 
-from motion_planning.pattern import as_stroke, stroke_length
+from motion_planning.pattern import as_stroke, corner_indices, resample, stroke_length
 
 
 def test_as_stroke_keeps_clean_points():
@@ -44,3 +45,68 @@ def test_stroke_length():
 def test_stroke_length_single_point():
     """One point has no length."""
     assert stroke_length(as_stroke([(0.0, 0.0)])) == 0.0
+
+
+def gaps(points):
+    """Return the distances btwn consecutive points."""
+    return np.linalg.norm(np.diff(points, axis=0), axis=1)
+
+
+def test_corner_indices_straight_line():
+    """A straight line has no corners."""
+    stroke = as_stroke([(0.0, 0.0), (0.01, 0.0), (0.02, 0.0)])
+    assert len(corner_indices(stroke)) == 0
+
+
+def test_corner_indices_right_angle():
+    """An L shape has one corner, at the middle point."""
+    stroke = as_stroke([(0.0, 0.0), (0.02, 0.0), (0.02, 0.02)])
+    assert list(corner_indices(stroke)) == [1]
+
+
+def test_corner_indices_gentle_bend():
+    """A 10 deg bend is below the 30 deg default, so it is not a corner."""
+    bend = np.radians(10.0)
+    stroke = as_stroke([(0.0, 0.0), (0.02, 0.0), (0.02 + 0.02 * np.cos(bend), 0.02 * np.sin(bend))])
+    assert len(corner_indices(stroke)) == 0
+
+
+def test_resample_exact_fit():
+    """0.03 m at 0.005 m spacing gives 6 gaps (7 points), not 7 gaps."""
+    points = resample(as_stroke([(0.0, 0.0), (0.03, 0.0)]), 0.005)
+    assert len(points) == 7
+    np.testing.assert_allclose(gaps(points), 0.005)
+
+
+def test_resample_rounds_up():
+    """0.025 m at 0.01 m spacing needs 3 gaps of about 0.0083 m, all <= spacing."""
+    points = resample(as_stroke([(0.0, 0.0), (0.025, 0.0)]), 0.01)
+    assert len(points) == 4
+    assert np.all(gaps(points) <= 0.01 + 1e-12)
+
+
+def test_resample_keeps_ends():
+    """The first and last points of the stroke are kept exactly."""
+    stroke = as_stroke([(0.0, 0.0), (0.013, 0.007), (0.031, 0.002)])
+    points = resample(stroke, 0.005)
+    np.testing.assert_allclose(points[0], stroke[0])
+    np.testing.assert_allclose(points[-1], stroke[-1])
+
+
+def test_resample_keeps_corner():
+    """The corner of an L shape is a stitch point."""
+    points = resample(as_stroke([(0.0, 0.0), (0.02, 0.0), (0.02, 0.02)]), 0.006)
+    assert np.any(np.all(np.isclose(points, (0.02, 0.0)), axis=1))
+
+
+def test_resample_star_like_zigzag():
+    """Every gap on a sharp zig-zag is at most the spacing."""
+    stroke = as_stroke([(0.0, 0.0), (0.02, 0.04), (0.04, 0.0), (0.06, 0.04)])
+    points = resample(stroke, 0.005)
+    assert np.all(gaps(points) <= 0.005 + 1e-12)
+
+
+def test_resample_rejects_bad_spacing():
+    """Spacing must be positive."""
+    with pytest.raises(ValueError):
+        resample(as_stroke([(0.0, 0.0), (0.01, 0.0)]), 0.0)

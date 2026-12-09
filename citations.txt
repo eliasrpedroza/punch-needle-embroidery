@@ -1,7 +1,8 @@
 [1]
 
 [2] Claude Opus 5.5 (claude-opus-5-5), Anthropic. Used On: 12/08/2026.
-    Helped with writing test for pattern.py.
+    a. Helped with writing test for pattern.py in test_pattern.py.
+    b. Assisted with corner indices and resampling functions in pattern.py.
 
 
 

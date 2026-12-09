@@ -33,6 +33,7 @@ def as_stroke(points, tolerance=1e-6):
 
     # Dist from each pt to the next + rm pts that dont move
     steps = np.linalg.norm(np.diff(stroke, axis=0), axis=1)
+    # Keep exactly N points long
     keep = np.concatenate(([True], steps > tolerance))
     return stroke[keep]
 
@@ -48,3 +49,80 @@ def stroke_length(stroke):
         return 0.0
     # length of each step vector
     return float(np.sum(np.linalg.norm(np.diff(stroke, axis=0), axis=1)))
+
+
+# BEGIN CITATION [2a]
+def corner_indices(stroke, corner_angle_deg=30.0):
+    """
+    Find pts where a stroke turns sharply.
+
+    The turn at a pt is the angle between the arriving and leaving segments (0 deg
+    if straight).
+
+    :param stroke: (N, 2) array from as_stroke
+    :param corner_angle_deg: turns larger than this will count as corners
+    :return: sorted array of indices of corner points (never the first or last point)
+    """
+    if len(stroke) < 3:
+        return np.array([], dtype=int)
+    steps = np.diff(stroke, axis=0)
+    # Dir of each step as an angle, then .diff to get the turn at each point
+    headings = np.arctan2(steps[:, 1], steps[:, 0])
+    turns = np.diff(headings)
+    # Wrap each turn into [-pi, pi), that way a turn of 350 degs reads as -10 degs
+    turns = (turns + np.pi) % (2 * np.pi) - np.pi
+    # turns[i] happens at point i + 1 (between step i and step i + 1).
+    return np.nonzero(np.abs(turns) > np.radians(corner_angle_deg))[0] + 1
+
+
+def resample(stroke, spacing, corner_angle_deg=30.0):
+    """
+    Place stitch points along a stroke, no further apart than spacing.
+
+    Sharp corners are kept as stitch pts, that way shapes keep their tips. Btwn
+    corners the stitches are spread evenly, and the # of gaps is rounded up, hence
+    no gap is longer than spacing.
+
+    :param stroke: (N, 2) array from as_stroke (no repeated pts)
+    :param spacing: largest allowed dist between stitches, in m
+    :param corner_angle_deg: turns larger than this kept as stitch pts (can be round)
+    :return: (M, 2) array that starts at the first pt and ends at the last
+    :raises ValueError: if spacing is not positive
+    """
+    if spacing <= 0:
+        raise ValueError(f'spacing must be positive, got {spacing}')
+    if len(stroke) < 2:
+        return stroke.copy()
+
+    # Split the stroke at its corners -> then resample each piece again
+    breaks = np.concatenate(
+        ([0], corner_indices(stroke, corner_angle_deg), [len(stroke) - 1])
+    )
+    # One section of the stroke between two corners (we cut at corners) = piece
+    pieces = [stroke[:1]]
+    for start, end in zip(breaks[:-1], breaks[1:]):
+        piece = _resample_piece(stroke[start:end + 1], spacing)
+        # skip the first point (it ends the previous piece)
+        pieces.append(piece[1:])
+    return np.vstack(pieces)
+
+
+def _resample_piece(piece, spacing):
+    """
+    Spread points evenly along a piece of stroke that has no corners (one piece).
+
+    :param piece: (K, 2) array, K >= 2, with no repeated pts
+    :param spacing: largest allowed distance between points, in me
+    :return: pts from the piece's first pt to its last
+    """
+    # Dist along the piece at each of its points
+    distance = np.concatenate(
+        ([0.0], np.cumsum(np.linalg.norm(np.diff(piece, axis=0), axis=1)))
+    )
+    # Round up, so gaps are never longer than spacing. The tiny 1e-9 keeps an exact fit
+    count = max(1, int(np.ceil(distance[-1] / spacing - 1e-9)))
+    targets = np.linspace(0.0, distance[-1], count + 1)
+    x = np.interp(targets, distance, piece[:, 0])
+    y = np.interp(targets, distance, piece[:, 1])
+    return np.column_stack((x, y))
+# END CITATION [2a]
