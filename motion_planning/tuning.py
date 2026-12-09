@@ -96,7 +96,7 @@ class Tuner:
         self.image_path = Path(image_path)
         self.resize = (256, 256)
         self.cfg = Config.from_toml(self.config_path)
-        self.params = {
+        self.edge_params = {
             'T Low': [self.cfg.T_low, 800],
             'T High': [self.cfg.T_high, 800],
             'aperture_idx': [self.cfg.aperture_idx, len(APERTURES) - 1],
@@ -112,7 +112,7 @@ class Tuner:
         }
 
 
-    def make_callback(self, name):
+    def make_callback(self, name, params):
         """Create a trackbar callback that keeps low < high."""
         is_low = 'Low' in name
         is_pair = is_low or 'High' in name
@@ -121,15 +121,15 @@ class Tuner:
         def callback(val):
             if is_pair:
                 if is_low:
-                    val = min(val, self.params[partner][0] - 1)
+                    val = min(val, params[partner][0] - 1)
                 else:
-                    val = max(val, self.params[partner][0] + 1)
-            val = max(0, min(val, self.params[name][1]))
-            self.params[name][0] = val
+                    val = max(val, params[partner][0] + 1)
+            val = max(0, min(val, params[name][1]))
+            params[name][0] = val
             cv2.setTrackbarPos(name, WINDOW_NAME, val)
         return callback
 
-    def extract_ink(self, bgr_roi, median_k=7, block=31, C=10, k_size=3, min_area=50):
+    def extract_ink(self, bgr_roi, median_k=7, block=31, C=10, morph_k=3, min_area=50):
         """Return dictionary of binary masks showing processing stages."""
         stages = {}
         stages["1_resized"] = bgr_roi.copy()
@@ -143,9 +143,9 @@ class Tuner:
         stages[f"3_adaptiveThreshold b={block} C={C}"] = mask.copy()
 
         # apply morphology
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_size, k_size))
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (morph_k, morph_k))
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-        stages[f"4_morphOpen k={k_size}"] = mask.copy()
+        stages[f"4_morphOpen k={morph_k}"] = mask.copy()
 
         # remove contours below threshold
         cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -216,7 +216,7 @@ class Tuner:
     def tune_processing(self):   
         """Open processing tuning windows and sliders, save tuned params to TOML file."""
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-        for name, (val, max) in self.params.items():
+        for name, (val, max) in self.proc_params.items():
             cv2.createTrackbar(name, WINDOW_NAME, val, max, self.make_callback(name, self.proc_params))
 
         frame = load_test_jpeg(dir=self.image_path, do_resize=False)
@@ -243,15 +243,15 @@ class Tuner:
     def tune_edges(self):
         """Open edge tuning windows and sliders, save tuned params to TOML file."""
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-        for name, (val, max) in self.params.items():
-            cv2.createTrackbar(name, WINDOW_NAME, val, max, self.make_callback(name))
+        for name, (val, max) in self.edge_params.items():
+            cv2.createTrackbar(name, WINDOW_NAME, val, max, self.make_callback(name, self.edge_params))
 
         frame = load_test_jpeg(dir=self.image_path, do_resize=False)
         square, roi = self.get_roi(frame)
         print(f"Keys: ESC = quit (without saving), s = save to config file")
 
         while True:
-            for name, (val, _) in self.params.items():
+            for name, (val, _) in self.edge_params.items():
                             setattr(self.cfg, name, val)
 
             edges, edges_bgr = self.run_edge(roi)
@@ -279,13 +279,13 @@ def main(args=None):
     parsed, _ = parser.parse_known_args(args)
 
     tuner = Tuner(parsed.image, parsed.config)
-    if parsed.mode.strip().lower() == 'edges':
+    if parsed.mode == 'edges':
         tuner.tune_edges()
-    elif parsed.mode.strip().lower() == 'process':
+    elif parsed.mode == 'process':
         tuner.tune_processing()
     else:
         tuner.tune_processing()
-        tuner.tune_both()
+        tuner.tune_edges()
 
 
 if __name__ == '__main__':
