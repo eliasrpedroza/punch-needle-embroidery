@@ -10,5 +10,5 @@
     calibration_spacing: 0.02 # spacing between z calibration probes
 
     # Guesses, not measured yet
-    stitch_origin: [0.0, 0.0, fabric_surface_offset]
+    stitch_origin: [0.0, 0.0, 0.0]
 

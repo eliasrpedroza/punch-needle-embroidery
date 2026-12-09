@@ -16,6 +16,7 @@ from scipy.spatial.transform import Rotation
 from action_msgs.srv import CancelGoal
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
+from ur_msgs.action import FollowJointTrajectoryUntil
 
 UR_JOINTS = [
     'shoulder_pan_joint',
@@ -54,7 +55,7 @@ class Stitch(Node):
         self.declare_parameter('stitch_clearance', 0.003)
         self.declare_parameter('travel_clearance', 0.02)
         self.declare_parameter('stitch_length', 0.004)
-        self.declare_parameter('stitch_origin', [0.2, 0.2, 0.0])
+        self.declare_parameter('stitch_origin', [0.0, 0.0, 0.0])
         self.declare_parameter('calibration_spacing', 0.02)
 
         self.needle_offset = self.get_parameter('needle_offset').value
@@ -273,7 +274,7 @@ class Stitch(Node):
         # ])
         
         try:
-            self.T_world_frameedge = self.lookup_T('world', 'frame_edge')
+            self.T_world_frameedge = self.lookup_T('world', 'platform')
         except tf2_ros.TransformException:
             self.get_logger().error('Could not locate fabric frame')
             return False
@@ -327,8 +328,8 @@ class Stitch(Node):
                 max_velocity_scaling_factor=0.01,max_acceleration_scaling_factor=0.01,tool='needle',execute=True
             )
 
-            # Record contact height
-            if contact_result:
+            # Record contact height (only if the probe really touched the fabric)
+            if contact_result.until_condition_result == FollowJointTrajectoryUntil.Result.TRIGGERED:
                 world_needleTF = self.get_needleTF()
                 measured_z = float(world_needleTF[2, 3])
                 z_measurements.append(measured_z)

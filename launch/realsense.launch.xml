@@ -1,0 +1,21 @@
+<launch>
+  <!-- Both RealSense cameras + Foxglove bridge (ws://<host>:8765) -->
+  <arg name="use_wrist_cam" default="true"/>
+  <arg name="use_scene_cam" default="true"/>
+  <arg name="wrist_serial" default="263022073683"/>
+  <arg name="scene_serial" default="938422076824"/>
+  <arg name="pointcloud" default="false"/>
+  <arg name="foxglove_port" default="8765"/>
+
+  <include file="$(find-pkg-share motion_planning)/launch/cameras.launch.xml">
+    <arg name="use_wrist_cam" value="$(var use_wrist_cam)"/>
+    <arg name="use_scene_cam" value="$(var use_scene_cam)"/>
+    <arg name="wrist_serial" value="$(var wrist_serial)"/>
+    <arg name="scene_serial" value="$(var scene_serial)"/>
+    <arg name="pointcloud" value="$(var pointcloud)"/>
+  </include>
+
+  <include file="$(find-pkg-share foxglove_bridge)/launch/foxglove_bridge_launch.xml">
+    <arg name="port" value="$(var foxglove_port)"/>
+  </include>
+</launch>
