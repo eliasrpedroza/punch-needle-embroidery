@@ -10,7 +10,7 @@ from ament_index_python.packages import get_package_share_directory
 
 
 WINDOW_NAME = "Threshold Tuner"
-APERTURES = [3, 5, 7]
+APERTURES = [1, 3, 5, 7]
 PIX_PER_STITCH = 5
 STITCH_LENGTH = 0.006 # m
 PIX_PER_M = PIX_PER_STITCH / STITCH_LENGTH
@@ -22,14 +22,14 @@ BOX_SIDE_PIX = round(BOX_LENGTH * PIX_PER_M)
 class Config:
     """Data class to load from TOML file"""
     # Edge detection params
-    T_low: int = 100
-    T_high: int = 200
+    T_low: int = 200
+    T_high: int = 600
     aperture_idx: int = 0
-    gaussian_blurring: int = 5
+    gaussian_blurring: int = 6
     # Masking params
-    median_idx: int = 1
+    median_idx: int = 3
     norm_sigma: int = 25
-    block_idx: int = 12
+    block_idx: int = 14
     C: int = 18
     close_k: int = 2
     open_k: int = 1
@@ -47,26 +47,6 @@ class Config:
         doc = tomlkit.parse(p.read_text()) if p.exists() else tomlkit.document()
         doc.update({k: int(v) for k, v in asdict(self).items()})
         p.write_text(tomlkit.dumps(doc))
-
-# citation for https://felix.abecassis.me/2011/09/opencv-morphological-skeleton/
-def skeletonize(bin_mask):
-    """Collapse the binary mask into 1px wide centerline path."""
-    if hasattr(cv2, "ximgproc"):
-        return cv2.ximgproc.thinning(bin_mask, thinningType=cv2.ximgproc.THINNING_ZHANGSUEN)
-
-    img = bin_mask.copy()
-    skel = np.zeros_like(img)
-    element = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
-    while True:
-        eroded = cv2.erode(img, element)
-        temp = cv2.dilate(eroded, element)
-        temp = cv2.subtract(img, temp)
-        skel = cv2.bitwise_or(skel, temp)
-        img = eroded.copy()
-        if cv2.countNonZero(img) == 0:
-            break
-
-    return skel
 
 def center_square(img):
     """Crop rect img to be square."""
@@ -109,15 +89,30 @@ def load_test_jpeg(dir, do_resize=True, size=(256, 256)):
     return img
 
 
-class Tuner:
+class VisionPipeline:
     """Interactive OpenCV parameter tuning for edge extraction and ink detection."""
 
-    def __init__(self, image_path, config_path):
+    def __init__(self, config_path, dir_path=None, image_path=None):
         """Load the saved config and the test image."""
+        self.img_dir = Path(dir_path)
         self.config_path = Path(config_path)
         self.image_path = Path(image_path)
         self.resize = (256, 256)
         self.cfg = Config.from_toml(self.config_path)
+
+        # load imgs from directory
+        # ai citation
+        exts = {".jpg", ".jpeg", ".png", ".bmp"}
+        search_dir = self.img_dir if self.img_dir.is_dir() else self.image_path.parent
+        self.batch_rois = {}
+        for p in sorted(search_dir.iterdir()):
+            if p.suffix.lower() in exts:
+                frame = cv2.imread(str(p), cv2.IMREAD_COLOR)
+                if frame is not None:
+                    _, roi = self.get_roi(frame)
+                    self.batch_rois[p.name] = roi
+        # end citation
+
         self.edge_params = {
             'T Low': [self.cfg.T_low, 800],
             'T High': [self.cfg.T_high, 800],
@@ -126,15 +121,34 @@ class Tuner:
         }
         # seperated by edge detect and ink extract params
         self.proc_params = {
-            'median_idx': [self.cfg.median_idx, 10],
-            'norm_sigma': [self.cfg.norm_sigma, 80],
-            'block_idx': [self.cfg.block_idx, 50],
+            'median_idx': [self.cfg.median_idx, 7],
+            'norm_sigma': [self.cfg.norm_sigma, 50],
+            'block_idx': [self.cfg.block_idx, 30],
             'C': [self.cfg.C, 50],
-            'close_k': [self.cfg.close_k, 9],
-            'open_k': [self.cfg.open_k, 9],
-            'min_area': [self.cfg.min_area, 200],
+            'close_k': [self.cfg.close_k, 5],
+            'open_k': [self.cfg.open_k, 5],
+            'min_area': [self.cfg.min_area, 100],
         }
 
+    # citation for https://felix.abecassis.me/2011/09/opencv-morphological-skeleton/
+    def skeletonize(self, bin_mask):
+        """Collapse the binary mask into 1px wide centerline path."""
+        if hasattr(cv2, "ximgproc"):
+            return cv2.ximgproc.thinning(bin_mask, thinningType=cv2.ximgproc.THINNING_ZHANGSUEN)
+
+        img = bin_mask.copy()
+        skel = np.zeros_like(img)
+        element = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+        while True:
+            eroded = cv2.erode(img, element)
+            temp = cv2.dilate(eroded, element)
+            temp = cv2.subtract(img, temp)
+            skel = cv2.bitwise_or(skel, temp)
+            img = eroded.copy()
+            if cv2.countNonZero(img) == 0:
+                break
+
+        return skel
 
     def make_callback(self, name, params):
         """Create a trackbar callback that keeps low < high."""
@@ -152,6 +166,20 @@ class Tuner:
             params[name][0] = val
             cv2.setTrackbarPos(name, WINDOW_NAME, val)
         return callback
+
+    def render_all_overlays(self, tile=220, cols=4):
+        """Build montage of all overlays."""
+        overlays = {}
+        for name, roi in self.batch_rois.items():
+            _, skeleton, cnts = self.run_ink(roi)
+            overlay = roi.copy()
+            overlay[skeleton > 0] = (0, 255, 0)
+            overlays[f"{name} (n={len(cnts)})"] = overlay
+
+        if overlays:
+            return make_montage(overlays, tile=tile, cols=cols)
+        else:
+            return None
 
     def extract_ink(self, bgr_roi, median_k=3, norm_sigma=25, block=27, C=18, close_k=2, open_k=1, min_area=15):
         """Return dictionary of binary masks showing processing stages."""
@@ -208,7 +236,7 @@ class Tuner:
         stages[f"5_cleaned a>={min_area} (n={kept})"] = clean_mask.copy()
 
         # Skeletonize into 1px centerline binary image
-        skeleton = skeletonize(clean_mask)
+        skeleton = self.skeletonize(clean_mask)
         stages["6_skeleton"] = skeleton.copy()
 
         # show true contours
@@ -261,7 +289,7 @@ class Tuner:
         roi = cv2.resize(square, (BOX_SIDE_PIX, BOX_SIDE_PIX), interpolation=cv2.INTER_AREA)
         return square, roi
 
-    def cv_pipeline(self, frame, width=800, blur=3, block=33, C=10, min_area=50):
+    def cv_pipeline(self, frame):
         """Perform full pipeline on one frame, return roi, mask, contours."""
         _, roi = self.to_roi(frame)
         _, skel_path, cnts = self.run_ink(roi)
@@ -284,6 +312,11 @@ class Tuner:
 
             stages, _, _ = self.run_ink(roi)
             cv2.imshow(WINDOW_NAME, make_montage({"0_raw": raw, **stages}))
+
+            # show montage of all imgs
+            batch_montage = self.render_all_overlays(tile=220, cols=4)
+            if batch_montage is not None:
+                cv2.imshow("All Skeletons", batch_montage)
 
             key = cv2.waitKey(30) & 0xFF
             if key == 27:
@@ -320,25 +353,61 @@ class Tuner:
 
         cv2.destroyAllWindows()
 
-    
+    def preview_all_skeletons(self, image_source, tile=300, cols=4, window_name="Image Skeletons"):
+        """Show generated skeletons for all images in jpeg directory."""
+        exts = {".jpg", ".jpeg", ".png"}
+        source_path = Path(image_source)
+
+        # ai citation
+        if isinstance(image_source, (list, tuple)):
+            image_paths = [Path(p) for p in image_source]
+        elif source_path.is_dir():
+            image_paths = sorted(p for p in source_path.iterdir() if p.suffix.lower() in exts)
+        else:
+            image_paths = sorted(p for p in source_path.parent.iterdir() if p.suffix.lower() in exts)
+        # end citation
+
+        # reuse the dict structure to use montage helper
+        overlays = {}
+        for img_path in image_paths:
+            frame = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
+            if frame is None:
+                continue
+
+            _, roi = self.get_roi(frame)
+            _, skeleton, cnts = self.run_ink(roi)
+
+            overlay = roi.copy()
+            overlay[skeleton > 0] = (0, 255, 0)
+            overlays[f"{img_path.name} (n={len(cnts)})"] = overlay
+
+        montage = make_montage(overlays, tile=tile, cols=cols)
+        cv2.imshow(window_name, montage)
+        cv2.waitKey(0)
+
+        cv2.destroyWindow(window_name)
+        return montage    
 
 def main(args=None):
     """Parse arguments and run the tuner."""
     share_dir = Path(get_package_share_directory('motion_planning'))
+    img_dir = share_dir / 'jpegs'
     parser = argparse.ArgumentParser(description='Interactive hysteresis parameter tuning')
     parser.add_argument('--image', type=Path, default=share_dir / 'jpegs' / 'logo.jpeg', help='image to tune on')
     parser.add_argument('--config', type=Path, default=share_dir / 'config' / 'tuning_params.toml', help='TOML file to load from and save to')
-    parser.add_argument('--mode', choices=['process', 'edges'], help='process: ink extraction, edges: canny extraction, else: both')
+    parser.add_argument('--mode', choices=['process', 'edges'], help='process: ink extraction, edges: canny extraction, else: show skeleton preview')
 
     parsed, _ = parser.parse_known_args(args)
 
-    tuner = Tuner(parsed.image, parsed.config)
+    # set the paths for the
+
+    tuner = VisionPipeline(parsed.config, img_dir, parsed.image)
     if parsed.mode == 'edges':
         tuner.tune_edges()
     elif parsed.mode == 'process':
         tuner.tune_processing()
     else:
-        tuner.tune_processing()
+        tuner.preview_all_skeletons(img_dir, tile=300, cols=4)
 
 
 if __name__ == '__main__':
