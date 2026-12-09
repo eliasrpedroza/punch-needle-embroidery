@@ -20,15 +20,24 @@ PARAMETERS:
     stitch_length (double): largest distance between stitches, in meters
     corner_angle_deg (double): turns sharper than this are kept as stitch points
     frame_id (string): frame the pattern is expressed in
+
+SERVICES:
+    select_pattern (rcl_interfaces/srv/SetParametersAtomically): called by the GUI
+        to load a pattern. Takes pattern, size, center_x, center_y and rotation_deg
+        (meters / degs), sets the matching params, and republishes the pattern.
 """
 
 import math
 
 from geometry_msgs.msg import Point, Pose, PoseArray, Quaternion
-from motion_planning.pattern import as_stroke, make_shape, place, resample, travel_directions
+from motion_planning.pattern import (
+    as_stroke, make_shape, place, resample, SHAPE_NAMES, travel_directions
+    )
+from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from visualization_msgs.msg import Marker
 
@@ -88,6 +97,11 @@ class PatternNode(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pattern_pub = self.create_publisher(PoseArray, 'pattern', latched)
         self.marker_pub = self.create_publisher(Marker, 'pattern_marker', latched)
+        # The GUI loads a pattern through this srv
+        self.select_srv=self.create_service(
+            SetParametersAtomically, 'select_pattern', self.select_pattern_cb
+        )
+
 
         self.publish_pattern()
 
@@ -129,6 +143,44 @@ class PatternNode(Node):
         self.get_logger().info(f'Published {shape}: {len(points)} stitches in {frame_id}')
         return True
 
+# BEGIN CITATION [4]
+    def select_pattern_cb(self, request, response):
+        """
+        Set the pattern from the GUI's values and republish it.
+
+        The GUI sends pattern, size, center_x, center_y and rotation_deg, with
+        lengths already in meters. Any value it leaves out keeps its current value.
+
+        :param request: rcl_interfaces/srv/SetParametersAtomically request
+        :param response: rcl_interfaces/srv/SetParametersAtomically response
+        :return: the response, with result.successful and result.reason filled in
+        """
+        # Parameter msgs -> plain python values, keyed by the GUI's names
+        gui = {p.name: Parameter.from_parameter_msg(p).value for p in request.parameters}
+        center = self.get_parameter('center').value
+        rotation = self.get_parameter('rotation_deg').value
+
+        shape = gui.get('pattern', self.get_parameter('shape').value)
+        if shape not in SHAPE_NAMES:
+            # e.g. 'drawing', which comes later from the CV input
+            response.result.successful = False
+            response.result.reason = f'pattern_node cannot make "{shape}" yet'
+            return response
+
+        # Translate the GUI's names to this node's params, set them all or none
+        result = self.set_parameters_atomically([
+            Parameter('shape', value=shape),
+            Parameter('size', value=float(gui.get('size', self.get_parameter('size').value))),
+            Parameter('center', value=[float(gui.get('center_x', center[0])),
+                                       float(gui.get('center_y', center[1]))]),
+            Parameter('rotation_deg', value=float(gui.get('rotation_deg', rotation))),
+        ])
+        if result.successful and not self.publish_pattern():
+            result.successful = False
+            result.reason = 'Parameters set, but the pattern could not be built (see log)'
+        response.result = result
+        return response
+# END CITATION [4]
 
 def main(args=None):
     """Run the pattern node until it is shut down."""
