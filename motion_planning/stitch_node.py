@@ -15,6 +15,7 @@ from tf2_ros import Buffer, TransformListener
 from scipy.spatial.transform import Rotation
 from action_msgs.srv import CancelGoal
 from sensor_msgs.msg import JointState
+from std_srvs.srv import Trigger
 
 UR_JOINTS = [
     'shoulder_pan_joint',
@@ -50,9 +51,9 @@ class Stitch(Node):
         # Parameters ---------------------------------------
         self.declare_parameter('needle_offset', [0., 0., 0.113866])
         self.declare_parameter('stitch_depth', 0.034)
-        self.declare_parameter('stitch_clearance', 0.005)
+        self.declare_parameter('stitch_clearance', 0.003)
         self.declare_parameter('travel_clearance', 0.02)
-        self.declare_parameter('stitch_length', 0.006)
+        self.declare_parameter('stitch_length', 0.004)
         self.declare_parameter('stitch_origin', [0.2, 0.2, 0.0])
         self.declare_parameter('calibration_spacing', 0.02)
 
@@ -160,7 +161,6 @@ class Stitch(Node):
     )
     # End Citation [1f]
 
-
     def pattern_cb(self, msg):
         self.pattern_traj = msg
 
@@ -189,7 +189,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_stich_pose)], orientation=current_orientation, 
-                max_velocity_scaling_factor=0.008, max_acceleration_scaling_factor=0.008, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.5, max_acceleration_scaling_factor=0.5, tool = "needle", execute=True
             )
 
             # 1. Reorient needle --------------------------------------------------
@@ -207,7 +207,7 @@ class Stitch(Node):
 
                 await self.planner.plan_cartesian(
                     [Pose(position=unwind_pose)],orientation=current_orientation,
-                    max_velocity_scaling_factor=0.2,max_acceleration_scaling_factor=0.2,tool='needle',execute=True
+                    max_velocity_scaling_factor=1.,max_acceleration_scaling_factor=1.,tool='needle',execute=True
                 )
 
                 # Get updated joint positions after retracting
@@ -226,7 +226,7 @@ class Stitch(Node):
 
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_orientation_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.2, max_acceleration_scaling_factor=0.2, tool = "needle", execute=True
+                max_velocity_scaling_factor=1., max_acceleration_scaling_factor=1., tool = "needle", execute=True
             )
 
 
@@ -236,7 +236,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.3, max_acceleration_scaling_factor=0.3, tool = "needle", execute=True
+                max_velocity_scaling_factor=1., max_acceleration_scaling_factor=1., tool = "needle", execute=True
             )
 
             # 3. Pierce ----------------------------------------------------------
@@ -245,7 +245,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=fabric_pierce_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=0.1, max_acceleration_scaling_factor=0.1, tool = "needle", execute=True
+                max_velocity_scaling_factor=0.75, max_acceleration_scaling_factor=0.75, tool = "needle", execute=True
             )
 
             if end:
