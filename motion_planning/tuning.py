@@ -27,11 +27,13 @@ class Config:
     aperture_idx: int = 0
     gaussian_blurring: int = 5
     # Masking params
-    median_idx: int = 3
-    block_idx: int = 14
-    C: int = 10
-    morph_k: int = 3
-    min_area: int = 50
+    median_idx: int = 1
+    norm_sigma: int = 25
+    block_idx: int = 12
+    C: int = 18
+    close_k: int = 2
+    open_k: int = 1
+    min_area: int = 15
 
     @classmethod
     def from_toml(cls, path):
@@ -45,6 +47,26 @@ class Config:
         doc = tomlkit.parse(p.read_text()) if p.exists() else tomlkit.document()
         doc.update({k: int(v) for k, v in asdict(self).items()})
         p.write_text(tomlkit.dumps(doc))
+
+# citation for https://felix.abecassis.me/2011/09/opencv-morphological-skeleton/
+def skeletonize(bin_mask):
+    """Collapse the binary mask into 1px wide centerline path."""
+    if hasattr(cv2, "ximgproc"):
+        return cv2.ximgproc.thinning(bin_mask, thinningType=cv2.ximgproc.THINNING_ZHANGSUEN)
+
+    img = bin_mask.copy()
+    skel = np.zeros_like(img)
+    element = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    while True:
+        eroded = cv2.erode(img, element)
+        temp = cv2.dilate(eroded, element)
+        temp = cv2.subtract(img, temp)
+        skel = cv2.bitwise_or(skel, temp)
+        img = eroded.copy()
+        if cv2.countNonZero(img) == 0:
+            break
+
+    return skel
 
 def center_square(img):
     """Crop rect img to be square."""
@@ -104,11 +126,13 @@ class Tuner:
         }
         # seperated by edge detect and ink extract params
         self.proc_params = {
-            'median_idx': [self.cfg.median_idx, 8],
-            'block_idx': [self.cfg.block_idx, 30],
-            'C': [self.cfg.C, 30],
-            'morph_k': [self.cfg.morph_k, 7],
-            'min_area': [self.cfg.min_area, 500],
+            'median_idx': [self.cfg.median_idx, 10],
+            'norm_sigma': [self.cfg.norm_sigma, 80],
+            'block_idx': [self.cfg.block_idx, 50],
+            'C': [self.cfg.C, 50],
+            'close_k': [self.cfg.close_k, 9],
+            'open_k': [self.cfg.open_k, 9],
+            'min_area': [self.cfg.min_area, 200],
         }
 
 
@@ -129,44 +153,72 @@ class Tuner:
             cv2.setTrackbarPos(name, WINDOW_NAME, val)
         return callback
 
-    def extract_ink(self, bgr_roi, median_k=7, block=31, C=10, morph_k=3, min_area=50):
+    def extract_ink(self, bgr_roi, median_k=3, norm_sigma=25, block=27, C=18, close_k=2, open_k=1, min_area=15):
         """Return dictionary of binary masks showing processing stages."""
         stages = {}
         stages["1_resized"] = bgr_roi.copy()
 
         # Blurring to reduce noise from fabric
-        gray = cv2.medianBlur(cv2.cvtColor(bgr_roi, cv2.COLOR_BGR2GRAY), median_k)
-        stages[f"2_medianBlur k={median_k}"] = gray.copy()
+        gray = cv2.cvtColor(bgr_roi, cv2.COLOR_BGR2GRAY)
+        if median_k > 1:
+            gray = cv2.medianBlur(gray, median_k)
+
+        if norm_sigma > 0:
+            gblur = cv2.GaussianBlur(gray, (0,0), sigmaX=norm_sigma)
+            norm = cv2.divide(gray, gblur, scale=255)
+        else:
+            norm = gray
+        stages[f"2_Blur k={median_k} s={norm_sigma}"] = norm.copy()
 
         # mask with adaptive threshold
-        mask = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, C)
+        mask = cv2.adaptiveThreshold(norm, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, C)
         stages[f"3_adaptiveThreshold b={block} C={C}"] = mask.copy()
 
         # apply morphology
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (morph_k, morph_k))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-        stages[f"4_morphOpen k={morph_k}"] = mask.copy()
+        # close
+        if close_k > 1:
+            k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (close_k, close_k))
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k_close)
+        if open_k > 1:
+            k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (open_k, open_k))    
+            mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, k_open)
+        stages[f"4_morph c={close_k} o={open_k}"] = mask.copy()
 
-        # remove contours below threshold
-        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not cnts:
-            return stages, None
+        # remove contours below threshold and touching walls
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        h, w = mask.shape
+        margin = 2  # pixels from the borders
+        clean_mask = np.zeros_like(mask)
+        kept = 0
 
-        true_cnts = []
-        for c in cnts:
-            if cv2.contourArea(c) >= min_area:
-                true_cnts.append(c)
-            else:
-                cv2.drawContours(mask, [c], -1, 0, thickness=cv2.FILLED)
+        # ai citation
+        for label_id in range(1, num_labels):  # skip 0 (background)
+            x = stats[label_id, cv2.CC_STAT_LEFT]
+            y = stats[label_id, cv2.CC_STAT_TOP]
+            cw = stats[label_id, cv2.CC_STAT_WIDTH]
+            ch = stats[label_id, cv2.CC_STAT_HEIGHT]
+            area = stats[label_id, cv2.CC_STAT_AREA]
+        # end citation
 
-        stages[f"5_cleaned min_area={min_area}"] = mask.copy()
+            touches_border = (x <= margin or y <= margin or (x + cw) >= w - margin or (y + ch) >= h - margin)
+            if not touches_border and area >= min_area:
+                clean_mask[labels == label_id] = 255
+                kept += 1
+
+        stages[f"5_cleaned a>={min_area} (n={kept})"] = clean_mask.copy()
+
+        # Skeletonize into 1px centerline binary image
+        skeleton = skeletonize(clean_mask)
+        stages["6_skeleton"] = skeleton.copy()
 
         # show true contours
         overlay = bgr_roi.copy()
-        cv2.drawContours(overlay, true_cnts, -1, (0, 255, 0), 1)
-        stages[f"6_overlay n={len(true_cnts)}"] = overlay
+        overlay[skeleton > 0] = (0, 255, 0)
+        stages[f"7_overlay n={kept}"] = overlay
 
-        return stages, mask, true_cnts
+        cnts, _ = cv2.findContours(clean_mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+
+        return stages, skeleton, cnts
 
     def extract_edge(self, roi, k, ap_idx, T_high, T_low):
         """Exctract edges from roi with Canny extraction."""
@@ -187,10 +239,12 @@ class Tuner:
         """Run the extract_ink with sliders from config."""
         return self.extract_ink(roi,
                                 median_k=2 * self.cfg.median_idx + 1,
+                                norm_sigma=self.cfg.norm_sigma,
                                 block=2 * self.cfg.block_idx + 3,
                                 C=self.cfg.C,
-                                morph_k=max(1, self.cfg.morph_k),
-                                min_area=self.cfg.min_area)
+                                close_k=self.cfg.close_k,
+                                open_k=self.cfg.open_k,
+                                min_area=self.cfg.min_area,)
 
     def run_edge(self, roi):
         """Run edge detection on processed image or roi."""
@@ -210,8 +264,8 @@ class Tuner:
     def cv_pipeline(self, frame, width=800, blur=3, block=33, C=10, min_area=50):
         """Perform full pipeline on one frame, return roi, mask, contours."""
         _, roi = self.to_roi(frame)
-        _, mask, cnts = self.run_ink(roi)
-        return roi, mask, cnts
+        _, skel_path, cnts = self.run_ink(roi)
+        return roi, skel_path, cnts
 
     def tune_processing(self):   
         """Open processing tuning windows and sliders, save tuned params to TOML file."""
@@ -285,7 +339,6 @@ def main(args=None):
         tuner.tune_processing()
     else:
         tuner.tune_processing()
-        tuner.tune_edges()
 
 
 if __name__ == '__main__':
