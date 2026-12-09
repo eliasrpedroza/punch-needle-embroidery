@@ -10,12 +10,16 @@ from ament_index_python.packages import get_package_share_directory
 
 
 WINDOW_NAME = "Threshold Tuner"
-APERTURES = [1, 3, 5, 7]
+APPROVE_WINDOW = "Approve Skeleton"
+APERTURES = [3, 5, 7]
 PIX_PER_STITCH = 5
 STITCH_LENGTH = 0.006 # m
 PIX_PER_M = PIX_PER_STITCH / STITCH_LENGTH
 BOX_LENGTH = 0.20 # m
 BOX_SIDE_PIX = round(BOX_LENGTH * PIX_PER_M)
+# ai citation
+FIELD_NAMES = {'T Low': 'T_low', 'T High': 'T_high'}
+# end citation
 
 
 @dataclass
@@ -92,43 +96,16 @@ def load_test_jpeg(dir, do_resize=True, size=(256, 256)):
 class VisionPipeline:
     """Interactive OpenCV parameter tuning for edge extraction and ink detection."""
 
-    def __init__(self, config_path, dir_path=None, image_path=None):
-        """Load the saved config and the test image."""
-        self.img_dir = Path(dir_path)
+    def __init__(self, config_path, box_side_pix=BOX_SIDE_PIX):
+        """Load the saved config."""
         self.config_path = Path(config_path)
-        self.image_path = Path(image_path)
-        self.resize = (256, 256)
+        self.box_side_pix = box_side_pix
+        # self.resize = (256, 256)
         self.cfg = Config.from_toml(self.config_path)
 
-        # load imgs from directory
-        # ai citation
-        exts = {".jpg", ".jpeg", ".png", ".bmp"}
-        search_dir = self.img_dir if self.img_dir.is_dir() else self.image_path.parent
-        self.batch_rois = {}
-        for p in sorted(search_dir.iterdir()):
-            if p.suffix.lower() in exts:
-                frame = cv2.imread(str(p), cv2.IMREAD_COLOR)
-                if frame is not None:
-                    _, roi = self.get_roi(frame)
-                    self.batch_rois[p.name] = roi
-        # end citation
-
-        self.edge_params = {
-            'T Low': [self.cfg.T_low, 800],
-            'T High': [self.cfg.T_high, 800],
-            'aperture_idx': [self.cfg.aperture_idx, len(APERTURES) - 1],
-            'gaussian_blurring': [self.cfg.gaussian_blurring, 12],
-        }
-        # seperated by edge detect and ink extract params
-        self.proc_params = {
-            'median_idx': [self.cfg.median_idx, 7],
-            'norm_sigma': [self.cfg.norm_sigma, 50],
-            'block_idx': [self.cfg.block_idx, 30],
-            'C': [self.cfg.C, 50],
-            'close_k': [self.cfg.close_k, 5],
-            'open_k': [self.cfg.open_k, 5],
-            'min_area': [self.cfg.min_area, 100],
-        }
+    def reload_config(self):
+        """Discard memory changes and reload the TOML file."""
+        self.cfg = Config.from_toml(self.config_path)
 
     # citation for https://felix.abecassis.me/2011/09/opencv-morphological-skeleton/
     def skeletonize(self, bin_mask):
@@ -149,37 +126,6 @@ class VisionPipeline:
                 break
 
         return skel
-
-    def make_callback(self, name, params):
-        """Create a trackbar callback that keeps low < high."""
-        is_low = 'Low' in name
-        is_pair = is_low or 'High' in name
-        partner = name.replace('Low', 'High') if is_low else name.replace('High', 'Low')
-
-        def callback(val):
-            if is_pair:
-                if is_low:
-                    val = min(val, params[partner][0] - 1)
-                else:
-                    val = max(val, params[partner][0] + 1)
-            val = max(0, min(val, params[name][1]))
-            params[name][0] = val
-            cv2.setTrackbarPos(name, WINDOW_NAME, val)
-        return callback
-
-    def render_all_overlays(self, tile=220, cols=4):
-        """Build montage of all overlays."""
-        overlays = {}
-        for name, roi in self.batch_rois.items():
-            _, skeleton, cnts = self.run_ink(roi)
-            overlay = roi.copy()
-            overlay[skeleton > 0] = (0, 255, 0)
-            overlays[f"{name} (n={len(cnts)})"] = overlay
-
-        if overlays:
-            return make_montage(overlays, tile=tile, cols=cols)
-        else:
-            return None
 
     def extract_ink(self, bgr_roi, median_k=3, norm_sigma=25, block=27, C=18, close_k=2, open_k=1, min_area=15):
         """Return dictionary of binary masks showing processing stages."""
@@ -295,63 +241,173 @@ class VisionPipeline:
         _, skel_path, cnts = self.run_ink(roi)
         return roi, skel_path, cnts
 
-    def tune_processing(self):   
-        """Open processing tuning windows and sliders, save tuned params to TOML file."""
-        cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-        for name, (val, max) in self.proc_params.items():
-            cv2.createTrackbar(name, WINDOW_NAME, val, max, self.make_callback(name, self.proc_params))
 
-        frame = load_test_jpeg(dir=self.image_path, do_resize=False)
-        square, roi = self.get_roi(frame)
-        raw = cv2.resize(square, (600, 600), interpolation=cv2.INTER_AREA)
-        print(f"Keys: ESC = quit (without saving), s = save to config file")
+class Tuner:
+    """Open tuning windows and save config parameters for VisionPipeline."""
+
+    def __init__(self, pipe, image_path=None, img_dir=None):
+        """Wrap a pipeline instance, default tuning image is image_path, img_dir points to batch."""
+        self.pipe = pipe
+        self.pipe = pipe
+        self.image_path = Path(image_path) if image_path else None
+        self.img_dir = Path(img_dir) if img_dir else None
+        self.batch_rois = {}
+        self.edge_params = {}
+        self.proc_params = {}
+
+    # ai citation
+    @property
+    def cfg(self):
+        """Handle the pipeline's live config."""
+        return self.pipe.cfg
+    # end citation
+
+    def build_params(self):
+        """Pull params from the current config."""
+        c = self.cfg
+        self.edge_params = {
+            'T Low': [c.T_low, 800],
+            'T High': [c.T_high, 800],
+            'aperture_idx': [c.aperture_idx, len(APERTURES) - 1],
+            'gaussian_blurring': [c.gaussian_blurring, 12],
+        }
+        self.proc_params = {
+            'median_idx': [c.median_idx, 7],
+            'norm_sigma': [c.norm_sigma, 50],
+            'block_idx': [c.block_idx, 30],
+            'C': [c.C, 50],
+            'close_k': [c.close_k, 5],
+            'open_k': [c.open_k, 5],
+            'min_area': [c.min_area, 100],
+        }
+
+    def sync_cfg(self, params):
+        """Save slider values into the cfg."""
+        for name, (val,_) in params.items():
+            setattr(self.cfg, FIELD_NAMES.get(name, name), val)
+
+    def load_batch(self):
+        """Load all images from the img_dir as roi's for preview."""
+        self.batch_rois = {}
+        if self.img_dir is None or not self.img_dir.is_dir():
+            return
+        exts = {".jpg", ".jpeg", ".png", ".bmp"}
+        for p in sorted(self.img_dir.iterdir()):
+            if p.suffix.lower() in exts:
+                frame = cv2.imread(str(p), cv2.IMREAD_COLOR)
+                if frame is not None:
+                    self.batch_rois[p.name] = self.pipe.get_roi(frame)[1]
+
+    def get_frame(self, frame=None):
+        """Return frame if given, otherwise load the default test image."""
+        if frame is not None:
+            return frame
+        if self.image_path is None:
+            raise ValueError("No frame given and no image_path set")
+        return load_test_jpeg(dir=self.image_path, do_resize=False)
+
+    def make_callback(self, name, params):
+        """Create a trackbar callback that keeps low < high."""
+        is_low = 'Low' in name
+        is_pair = is_low or 'High' in name
+        partner = name.replace('Low', 'High') if is_low else name.replace('High', 'Low')
+
+        def callback(val):
+            if is_pair:
+                if is_low:
+                    val = min(val, params[partner][0] - 1)
+                else:
+                    val = max(val, params[partner][0] + 1)
+            val = max(0, min(val, params[name][1]))
+            params[name][0] = val
+            cv2.setTrackbarPos(name, WINDOW_NAME, val)
+        return callback
+
+    def render_all_overlays(self, tile=220, cols=4):
+        """Build montage of all overlays."""
+        overlays = {}
+        for name, roi in self.batch_rois.items():
+            _, skeleton, cnts = self.pipe.run_ink(roi)
+            overlay = roi.copy()
+            overlay[skeleton > 0] = (0, 255, 0)
+            overlays[f"{name} (n={len(cnts)})"] = overlay
+
+        if overlays:
+            return make_montage(overlays, tile=tile, cols=cols)
+        else:
+            return None
+
+    def run_sliders(self, params, render):
+        """Shared slider loop, s saves to the TOML file."""
+        cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+        for name, (val, max_val) in params.items():
+            cv2.createTrackbar(name, WINDOW_NAME, val, max_val, self.make_callback(name, params))
+        print("Keys: ESC = quit (without saving), s = save to config file")
 
         while True:
-            for name, (val, _) in self.proc_params.items():
-                setattr(self.cfg, name, val)
+            self.sync_cfg(params)
+            render()
 
-            stages, _, _ = self.run_ink(roi)
+            key = cv2.waitKey(30) & 0xFF
+            if key == 27 or cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            elif key == ord('s'):
+                self.sync_cfg(params)  # pick up a slider moved during this waitKey
+                self.cfg.save_toml(self.pipe.config_path)
+                print("Saved:", self.cfg)
+
+        cv2.destroyAllWindows()
+        self.pipe.reload_config()
+
+    def tune_processing(self, frame=None):   
+        """Open processing tuning windows and sliders, save tuned params to TOML file."""
+        frame = self.get_frame(frame)
+        square, roi = self.pipe.get_roi(frame)
+        raw = cv2.resize(square, (600, 600), interpolation=cv2.INTER_AREA)
+        self.load_batch()
+        self.build_params()
+
+        # internal render for tuning
+        def render():
+            stages, _, _ = self.pipe.run_ink(roi)
             cv2.imshow(WINDOW_NAME, make_montage({"0_raw": raw, **stages}))
-
-            # show montage of all imgs
             batch_montage = self.render_all_overlays(tile=220, cols=4)
             if batch_montage is not None:
                 cv2.imshow("All Skeletons", batch_montage)
 
-            key = cv2.waitKey(30) & 0xFF
-            if key == 27:
-                break
-            elif key == ord('s'):
-                self.cfg.save_toml(self.config_path)
-                print("Saved:", self.cfg)
+        self.run_sliders(self.proc_params, render) 
 
-        cv2.destroyAllWindows() 
-
-    def tune_edges(self):
+    def tune_edges(self, frame=None):
         """Open edge tuning windows and sliders, save tuned params to TOML file."""
-        cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-        for name, (val, max) in self.edge_params.items():
-            cv2.createTrackbar(name, WINDOW_NAME, val, max, self.make_callback(name, self.edge_params))
+        frame = self.get_frame(frame)
+        _, roi = self.pipe.get_roi(frame)
+        self.build_params()
 
-        frame = load_test_jpeg(dir=self.image_path, do_resize=False)
-        square, roi = self.get_roi(frame)
-        print(f"Keys: ESC = quit (without saving), s = save to config file")
-
-        while True:
-            for name, (val, _) in self.edge_params.items():
-                            setattr(self.cfg, name, val)
-
-            edges, edges_bgr = self.run_edge(roi)
+        def render():
+            edges, _ = self.pipe.run_edge(roi)
             cv2.imshow(WINDOW_NAME, edges)
 
-            key = cv2.waitKey(30) & 0xFF
-            if key == 27:
-                break
-            elif key == ord('s'):
-                self.cfg.save_toml(self.config_path)
-                print("Saved:", self.cfg)
+        self.run_sliders(self.edge_params, render)
 
-        cv2.destroyAllWindows()
+    def approve_mask(self, roi, skeleton):
+        """Show roi skeleton overlay, returns a status string after approval."""
+        overlay = roi.copy()
+        overlay[skeleton > 0] = (0, 255, 0)
+        view = make_montage({"roi": roi, "skeleton": skeleton, "overlay (a=approve r=reject)": overlay},
+                            tile=400, cols=3)
+        cv2.namedWindow(APPROVE_WINDOW, cv2.WINDOW_NORMAL)
+        cv2.imshow(APPROVE_WINDOW, view)
+
+        
+        key = cv2.waitKey(50) & 0xFF
+        if key == ord('a'):
+            status = "approved"
+        if key in (ord('r'), 27) or cv2.getWindowProperty(APPROVE_WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+            status = "rejected"
+
+        cv2.destroyWindow(APPROVE_WINDOW)
+        cv2.waitKey(1)
+        return status
 
     def preview_all_skeletons(self, image_source, tile=300, cols=4, window_name="Image Skeletons"):
         """Show generated skeletons for all images in jpeg directory."""
@@ -374,8 +430,8 @@ class VisionPipeline:
             if frame is None:
                 continue
 
-            _, roi = self.get_roi(frame)
-            _, skeleton, cnts = self.run_ink(roi)
+            _, roi = self.pipe.get_roi(frame)
+            _, skeleton, cnts = self.pipe.run_ink(roi)
 
             overlay = roi.copy()
             overlay[skeleton > 0] = (0, 255, 0)
@@ -401,7 +457,7 @@ def main(args=None):
 
     # set the paths for the
 
-    tuner = VisionPipeline(parsed.config, img_dir, parsed.image)
+    tuner = Tuner(VisionPipeline(parsed.config), parsed.image, img_dir)
     if parsed.mode == 'edges':
         tuner.tune_edges()
     elif parsed.mode == 'process':
