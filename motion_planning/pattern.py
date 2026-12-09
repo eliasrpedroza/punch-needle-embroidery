@@ -159,6 +159,7 @@ def travel_directions(points):
     headings = np.arctan2(steps[:, 1], steps[:, 0])
     return np.concatenate(([headings[0]], headings))
 
+
 # ................................................................................................
 # NOTE: DEFAULT SHAPES!!! + ability to translate and rotate them
 
@@ -210,6 +211,7 @@ def make_shape(name, size):
         return (size / 32) * np.column_stack((x, y)), True
 
     raise ValueError(f'Unknown shape {name!r}, choose from {", ".join(SHAPE_NAMES)}')
+
 
 def place(stroke, center=(0.0, 0.0), rotation_deg=0.0):
     """

@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from motion_planning.pattern import (
-    as_stroke, corner_indices, resample, stroke_length, travel_directions
+    as_stroke, corner_indices, make_shape, place, resample, SHAPE_NAMES,
+    stroke_length, travel_directions
 )
 
 
@@ -158,3 +159,63 @@ def test_travel_directions_needs_two_points():
     """One point has no direction."""
     with pytest.raises(ValueError):
         travel_directions(as_stroke([(0.0, 0.0)]))
+
+
+def test_make_shape_line():
+    """A line is open, centered, and as long as the size."""
+    stroke, closed = make_shape('line', 0.04)
+    assert not closed
+    assert stroke_length(stroke) == pytest.approx(0.04)
+    np.testing.assert_allclose(stroke.mean(axis=0), (0.0, 0.0), atol=1e-12)
+
+
+def test_make_shape_circle_radius():
+    """Every circle point is half the size (a radius length) from the center."""
+    stroke, closed = make_shape('circle', 0.04)
+    assert closed
+    np.testing.assert_allclose(np.linalg.norm(stroke, axis=1), 0.02)
+
+
+def test_make_shape_square_stitches():
+    """A 20 mm square at 5 mm spacing gives 16 stitches, like the hand made one."""
+    stroke, closed = make_shape('square', 0.02)
+    points = resample(as_stroke(stroke), 0.005, closed=closed)
+    assert len(points) == 16
+
+
+def test_make_shape_star_radii():
+    """Star tips sit at half the size, notches at 40 % of that."""
+    stroke, _ = make_shape('star', 0.05)
+    radii = np.linalg.norm(stroke, axis=1)
+    np.testing.assert_allclose(radii[0::2], 0.025)
+    np.testing.assert_allclose(radii[1::2], 0.01)
+
+
+def test_make_shape_heart_width():
+    """The heart is as wide as the size."""
+    stroke, closed = make_shape('heart', 0.05)
+    assert closed
+    assert stroke[:, 0].max() - stroke[:, 0].min() == pytest.approx(0.05, rel=1e-3)
+
+
+@pytest.mark.parametrize('name', SHAPE_NAMES)
+def test_every_shape_resamples_within_spacing(name):
+    """Every shape can be stitched with no gap longer than the spacing."""
+    stroke, closed = make_shape(name, 0.05)
+    points = resample(as_stroke(stroke), 0.005, closed=closed)
+    loop = np.vstack((points, points[:1])) if closed else points
+    assert np.all(gaps(loop) <= 0.005 + 1e-9)
+
+
+def test_make_shape_rejects_bad_input():
+    """Unknown names and non-positive sizes are errors."""
+    with pytest.raises(ValueError):
+        make_shape('triangle', 0.05)
+    with pytest.raises(ValueError):
+        make_shape('square', 0.0)
+
+
+def test_place_rotates_then_moves():
+    """(1 cm, 0) turned 90 deg is (0, 1 cm), then shifted by the center."""
+    moved = place(np.array([(0.01, 0.0)]), center=(0.1, 0.2), rotation_deg=90.0)
+    np.testing.assert_allclose(moved, [(0.1, 0.21)], atol=1e-12)
