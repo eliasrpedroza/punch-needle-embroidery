@@ -1,0 +1,13 @@
+<launch>
+  <!-- Camera -> robot TFs from calibration. -->
+  <arg name="use_wrist_tf" default="true" description="publish tool0 -> camera_link (hand-eye)"/>
+  <arg name="use_scene_tf" default="false" description="publish base_link -> camera2_link for the calibrated scene camera"/>
+
+  <node pkg="easy_handeye2" exec="handeye_publisher" name="wrist_handeye_publisher" if="$(var use_wrist_tf)">
+    <param name="name" value="ur7e_wrist_d435i"/>
+  </node>
+
+  <node pkg="easy_handeye2" exec="handeye_publisher" name="scene_handeye_publisher" if="$(var use_scene_tf)">
+    <param name="name" value="ur7e_scene_d435i"/>
+  </node>
+</launch>
