@@ -4,3 +4,5 @@
 [1d] Chat reviewed stitch node for mistakes
 [1e] Chat updated fabric z calibration to perform 4 probe points
 [1f] Chat keeping track of if wrist needs to be unwinded to avoid liimits
+[1g] chat made stop service in motion planning
+[2a] Chat made gui

@@ -28,6 +28,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from ur_msgs.action import FollowJointTrajectoryUntil
 from action_msgs.msg import GoalStatus
+from std_srvs.srv import Trigger
 
 class MotionPlanner:
     """Wrap /move_action, /compute_cartesian_path and /execute_trajectory."""
@@ -72,6 +73,18 @@ class MotionPlanner:
         )
         # End Citation [1c]
 
+        # Begin Citation [1g]
+        self.stop_requested = False
+        self.active_goal_handle = None
+
+        self.stop_srv = node.create_service(
+            Trigger,
+            'stop',
+            self.stop_cb,
+            callback_group=MutuallyExclusiveCallbackGroup()
+        )
+        #End Citation [1g]
+
         self._cartesian_client = node.create_client(
             GetCartesianPath,
             'compute_cartesian_path',
@@ -89,6 +102,65 @@ class MotionPlanner:
         self.ee_link = ee_link
         self.named_states_dict = None
         self.tool_offsets = {'gripper': [0., 0., 0.]} # Citation [1b]
+
+    # Begin Citation [1g]
+    async def stop_cb(self, request, response):
+        """Request cancellation and prevent further motion."""
+
+        self.stop_requested = True
+
+        self.node.get_logger().warning('STOP REQUESTED')
+
+        handle = self.active_goal_handle
+
+        if handle is not None:
+            cancel_response = await handle.cancel_goal_async()
+
+            if cancel_response.goals_canceling:
+                response.success = True
+                response.message = 'Trajectory cancellation accepted'
+            else:
+                response.success = False
+                response.message = 'Cancellation not accepted; motion inhibited'
+        else:
+            response.success = True
+            response.message = 'Stop latched; no accepted goal to cancel'
+
+        return response
+
+    def check_stop(self):
+        """Prevent further motion after stop is requested."""
+
+        if self.stop_requested:
+            raise MotionStopped('Motion stopped by user')
+
+    async def run_action(self, client, goal):
+        """Run an action while allowing cancellation."""
+
+        self.check_stop()
+
+        handle = await client.send_goal_async(goal)
+
+        if not handle.accepted:
+            self.check_stop()
+            raise RuntimeError('Action goal rejected')
+
+        self.active_goal_handle = handle
+
+        try:
+            # In case stop was requested before goal acceptance
+            if self.stop_requested:
+                await handle.cancel_goal_async()
+
+            response = await handle.get_result_async()
+
+            self.check_stop()
+
+            return response
+
+        finally:
+            self.active_goal_handle = None
+    # End citation [1g]
 
     # Begin Citation [1b]
     def tool_to_ee(self, position, orientation, tool):
@@ -165,12 +237,20 @@ class MotionPlanner:
             request=request,
             planning_options=PlanningOptions(plan_only=True),
         )
-        handle = await self._move_client.send_goal_async(goal_action)
+        # handle = await self._move_client.send_goal_async(goal_action)
 
-        if handle.accepted:
-            result = (await handle.get_result_async()).result
-        else:
-            raise RuntimeError('MoveGroup Goal rejected')
+        # if handle.accepted:
+        #     result = (await handle.get_result_async()).result
+        # else:
+        #     raise RuntimeError('MoveGroup Goal rejected')
+
+        # Citation [1g]
+        response = await self.run_action(
+            self._move_client,
+            goal_action
+        )
+
+        result = response.result
 
         # planning may still fail even if result returned
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
@@ -189,8 +269,19 @@ class MotionPlanner:
         :return: result of ExecuteTrajectory action, check error_code.val for success
         """
         goal_action = ExecuteTrajectory.Goal(trajectory=traj)
-        handle = await self._execute_client.send_goal_async(goal_action)
-        result = (await handle.get_result_async()).result
+        # handle = await self._execute_client.send_goal_async(goal_action)
+        # result = (await handle.get_result_async()).result
+
+        # Citation [1g]
+        response = await self.run_action(
+            self._execute_client,
+            goal_action
+        )
+
+        if response.status != GoalStatus.STATUS_SUCCEEDED:
+            raise RuntimeError('Trajectory execution failed')
+
+        result = response.result
 
         # execution may still fail, e.g. trajectory start is far from current state
         if result.error_code.val != MoveItErrorCodes.SUCCESS:
@@ -212,13 +303,18 @@ class MotionPlanner:
         goal.trajectory = traj.joint_trajectory
         goal.until_type = until_type
 
-        handle = await self._contact_client.send_goal_async(goal)
+        # handle = await self._contact_client.send_goal_async(goal)
 
-        if not handle.accepted:
-            raise RuntimeError('Tool contact trajectory rejected')
+        # if not handle.accepted:
+        #     raise RuntimeError('Tool contact trajectory rejected')
 
-        response = await handle.get_result_async()
-
+        # response = await handle.get_result_async()
+        
+        # Citation [1g]
+        response = await self.run_action(
+            self._contact_client,
+            goal
+        )
         if response.status != GoalStatus.STATUS_SUCCEEDED:
             raise RuntimeError('Tool contact trajectory failed')
 
@@ -442,6 +538,7 @@ class MotionPlanner:
             the robot's max capability.
         :return: GetCartesianPath.Response, execution result or None if not executed
         """
+        self.check_stop()
         # Include Header, group_name, link_name
         # Ensure funciton inputs can yield real path plan
         # Mandatory inputs: size > 0 waypoints, group_name, start_state
@@ -495,6 +592,7 @@ class MotionPlanner:
 
         # Call service with fully built request
         response = await self._cartesian_client.call_async(request)
+        self.check_stop()
 
         # Check result validity
         if response.error_code.val != MoveItErrorCodes.SUCCESS:

@@ -55,7 +55,11 @@ class Stitch(Node):
         self.declare_parameter('stitch_clearance', 0.003)
         self.declare_parameter('travel_clearance', 0.02)
         self.declare_parameter('stitch_length', 0.004)
+<<<<<<< Updated upstream
         self.declare_parameter('stitch_origin', [0.0, 0.0, 0.0])
+=======
+        self.declare_parameter('stitch_origin', [0.0, 0.045, 0.0])
+>>>>>>> Stashed changes
         self.declare_parameter('calibration_spacing', 0.02)
 
         self.needle_offset = self.get_parameter('needle_offset').value
@@ -265,6 +269,7 @@ class Stitch(Node):
         self.fabric_calibrated = False
         self.fabric_z = None
 
+<<<<<<< Updated upstream
         # # TODO: Temporary stitch origin until CV is implemented
         # self.T_world_stitchorigin = np.array([
         #     [1., 0., 0., 0.032794],
@@ -278,10 +283,25 @@ class Stitch(Node):
         except tf2_ros.TransformException:
             self.get_logger().error('Could not locate fabric frame')
             return False
+=======
+        # TODO: Temporary stitch origin until CV is implemented
+        self.T_world_stitchorigin = np.array([
+            [1., 0., 0., 0.032794],
+            [0., 1., 0., 0.363868],
+            [0., 0., 1., 0.184945],
+            [0., 0., 0., 1.]
+        ])
+>>>>>>> Stashed changes
 
-        self.T_world_stitchorigin = (
-            self.T_world_frameedge @ self.T_frameedge_stitchorigin
-        )
+        # try:
+        #     self.T_world_frameedge = self.lookup_T('world', 'frame_edge')
+        # except tf2_ros.TransformException:
+        #     self.get_logger().error('Could not locate fabric frame')
+        #     return False
+
+        # self.T_world_stitchorigin = (
+        #     self.T_world_frameedge @ self.T_frameedge_stitchorigin
+        # )
 
         x, y, z = map(float, self.T_world_stitchorigin[:3, 3])
         orientation = Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
