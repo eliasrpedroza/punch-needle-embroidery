@@ -160,6 +160,82 @@ def travel_directions(points):
     return np.concatenate(([headings[0]], headings))
 
 
+def split_at_gaps(points, max_gap):
+    """
+    Split ordered pts into strokes wherever two neighbors are too far apart.
+
+    Gaps up to max_gap are kept, resample later bridges them with ordinary
+    stitches. A larger gap means the line really stops there, so the needle
+    should lift and travel instead of stitching across empty fabric.
+
+    :param points: (N, 2) ordered points in meters
+    :param max_gap: largest gap in meters that still counts as the same line
+    :return: list of (K, 2) arrays in the original order; empty list for no points
+    """
+    if len(points) == 0:
+        return []
+    steps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    # A cut goes after every step that is too long
+    cuts = np.nonzero(steps > max_gap)[0] + 1
+    return np.split(points, cuts)
+# BEGIN CITATION [2c]
+
+
+def order_points(points, max_gap):
+    """
+    Chain unordered points into strokes, nearest neighbor first.
+
+    Start from the point furthest from the middle of the pts (for a line,
+    that is one of its ends), then keep stepping to the closest point not
+    used yet. If the closest one is more than max_gap away, the stroke ends
+    and a new one starts from the points that are left.
+
+    This greedy nearest-neighbor ordering is simple and fast but not always
+    the best order, it can leave short stray strokes, which should be
+    filtered out by length afterwards.
+
+    :param points: (N, 2) points in meters, in any order
+    :param max_gap: largest gap in meters that still counts as the same line
+    :return: list of (K, 2) arrays, each ordered along its line
+    """
+    remaining = np.asarray(points, dtype=float)
+    strokes = []
+    while len(remaining) > 0:
+        # Start a new stroke at the point furthest from the middle of what is left
+        spread = np.linalg.norm(remaining - remaining.mean(axis=0), axis=1)
+        start = np.argmax(spread)
+        stroke = [remaining[start]]
+        remaining = np.delete(remaining, start, axis=0)
+
+        # Walk to the nearest unused point until the next one is too far away
+        while len(remaining) > 0:
+            distances = np.linalg.norm(remaining - stroke[-1], axis=1)
+            nearest = np.argmin(distances)
+            if distances[nearest] > max_gap:
+                break
+            stroke.append(remaining[nearest])
+            remaining = np.delete(remaining, nearest, axis=0)
+
+        strokes.append(np.array(stroke))
+    return strokes
+# END CITATION [2c]
+
+def is_closed(stroke, close_tolerance):
+    """
+    Decide whether a stroke is a loop.
+
+    It is a loop if its two ends are within tol of each other. Strokes shorter than twice
+    the tol are never loops, so a short straight dash is not mistaken for a tiny circle.
+
+    :param stroke: (N, 2) ordered points in meters
+    :param close_tolerance: largest end-to-end distance in meters for a loop
+    :return: True if the stroke is a loop
+    """
+    if len(stroke) < 3 or stroke_length(stroke) <= 2 * close_tolerance:
+        return False
+    return bool(np.linalg.norm(stroke[-1] - stroke[0]) <= close_tolerance)
+
+
 # ................................................................................................
 # NOTE: DEFAULT SHAPES!!! + ability to translate and rotate them
 

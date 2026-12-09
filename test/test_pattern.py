@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from motion_planning.pattern import (
-    as_stroke, corner_indices, make_shape, place, resample, SHAPE_NAMES,
-    stroke_length, travel_directions
+    as_stroke, corner_indices, is_closed, make_shape, order_points, place,
+    resample, SHAPE_NAMES, split_at_gaps, stroke_length, travel_directions
 )
 
 
@@ -219,3 +219,59 @@ def test_place_rotates_then_moves():
     """(1 cm, 0) turned 90 deg is (0, 1 cm), then shifted by the center."""
     moved = place(np.array([(0.01, 0.0)]), center=(0.1, 0.2), rotation_deg=90.0)
     np.testing.assert_allclose(moved, [(0.1, 0.21)], atol=1e-12)
+
+
+def test_split_at_gaps_one_big_gap():
+    """A 10 mm jump splits a line into two strokes, 1 mm steps stay together."""
+    left = np.column_stack((np.arange(0.0, 0.0051, 0.001), np.zeros(6)))
+    right = left + (0.015, 0.0)
+    strokes = split_at_gaps(np.vstack((left, right)), max_gap=0.003)
+    assert [len(s) for s in strokes] == [6, 6]
+
+
+def test_split_at_gaps_no_gap():
+    """Evenly spaced points stay one stroke."""
+    points = np.column_stack((np.arange(0.0, 0.01, 0.001), np.zeros(10)))
+    assert len(split_at_gaps(points, max_gap=0.003)) == 1
+
+
+def test_split_at_gaps_empty():
+    """No points, no strokes."""
+    assert split_at_gaps(np.empty((0, 2)), max_gap=0.003) == []
+
+
+def shuffled(points):
+    """Return the points in a random but repeatable order."""
+    return points[np.random.default_rng(0).permutation(len(points))]
+
+
+def test_order_points_shuffled_line():
+    """Shuffled points along a line come back as one stroke, end to end."""
+    line = np.column_stack((np.linspace(0.0, 0.05, 51), np.zeros(51)))
+    strokes = order_points(shuffled(line), max_gap=0.003)
+    assert len(strokes) == 1
+    steps = np.diff(strokes[0][:, 0])
+    assert np.all(steps > 0) or np.all(steps < 0)  # x only grows, or only shrinks
+
+
+def test_order_points_two_lines():
+    """Two lines 20 mm apart become two strokes."""
+    line = np.column_stack((np.linspace(0.0, 0.03, 31), np.zeros(31)))
+    both = np.vstack((line, line + (0.0, 0.02)))
+    strokes = order_points(shuffled(both), max_gap=0.003)
+    assert sorted(len(s) for s in strokes) == [31, 31]
+
+
+def test_order_points_circle_is_closed():
+    """Shuffled circle points come back as one loop."""
+    angles = np.linspace(0.0, 2 * np.pi, 60, endpoint=False)
+    circle = 0.02 * np.column_stack((np.cos(angles), np.sin(angles)))
+    strokes = order_points(shuffled(circle), max_gap=0.004)
+    assert len(strokes) == 1
+    assert is_closed(strokes[0], close_tolerance=0.004)
+
+
+def test_is_closed_open_line_and_tiny_stroke():
+    """A line is not a loop, and neither is a dash shorter than twice the tolerance."""
+    assert not is_closed(as_stroke([(0.0, 0.0), (0.05, 0.0)]), 0.004)
+    assert not is_closed(as_stroke([(0.0, 0.0), (0.002, 0.0), (0.0, 0.001)]), 0.004)
