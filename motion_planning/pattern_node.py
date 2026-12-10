@@ -91,7 +91,9 @@ class PatternNode(Node):
         self.declare_parameter('rotation_deg', 0.0)
         self.declare_parameter('stitch_length', 0.004)
         self.declare_parameter('corner_angle_deg', 30.0)
-        self.declare_parameter('frame_id', 'platform')
+        # self.declare_parameter('frame_id', 'platform')
+        self.declare_parameter('frame_id', 'world')
+
 
         # Latched (transient local) so that late subscribers still get the last pattern.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
