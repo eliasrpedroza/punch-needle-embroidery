@@ -24,9 +24,9 @@ PARAMETERS:
     simplify_tolerance (double): RDP tolerance for straightening pixel staircases, in meters
     min_stroke_length (double): drawing strokes shorter than this are dropped, in meters
 
-SUBSCRIBERS:
-    drawing_points (geometry_msgs/PoseArray): unordered skeleton pts of a drawing from
-        the CV node, in meters in frame_id. Used when shape is 'drawing'.
+CLIENTS:
+    get_skeleton (motion_planning_interfaces/srv/GetSkeleton): asks the CV node for the
+        approved drawing, as unordered skeleton pts in meters. Called when 'drawing' is selected.
 
 SERVICES:
     select_pattern (rcl_interfaces/srv/SetParametersAtomically): called by the GUI
@@ -41,10 +41,11 @@ from motion_planning.pattern import (
     as_stroke, make_shape, place, resample, SHAPE_NAMES, strokes_from_points,
     travel_directions
 )
-import numpy as np
 from motion_planning_interfaces.srv import GetSkeleton
+import numpy as np
 from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -111,39 +112,17 @@ class PatternNode(Node):
         self.marker_pub = self.create_publisher(Marker, 'pattern_marker', latched)
         # Latest drawing from the CV node (unordered pts in frame_id), none until it arrives
         self.drawing = None
-        self.drawing_sub = self.create_subscription(
-            PoseArray, 'drawing_points', self.drawing_cb, latched
-        )
         # The GUI loads a pattern through this srv
         self.select_srv = self.create_service(
             SetParametersAtomically, 'select_pattern', self.select_pattern_cb
         )
-        # Client to call the get_skeleton service and grab the poses from the CV pipeline
-        self.get_skeleton_poses_cli = self.create_client(GetSkeleton, 'get_skeleton')
+        # Client to call the get_skeleton service and grab the poses from the CV pipeline.
+        # Own callback group, so its reply can arrive while select_pattern_cb waits for it.
+        self.get_skeleton_poses_cli = self.create_client(
+            GetSkeleton, 'get_skeleton', callback_group=MutuallyExclusiveCallbackGroup()
+        )
 
         self.publish_pattern()
-
-    def request_skeleton(self):
-        """Send request to the get_skeleton service."""
-        req = GetSkeleton.Request()
-        future = self.get_skeleton_poses_cli.call_async(req)
-        future.add_done_callback(self.on_skeleton_response)
-
-    def on_skeleton_response(self, future):
-        """Handle the response from the service when gui approval complete."""
-        try:
-            res = future.result()
-        except Exception as e:
-            self.get_logger().error(f'Service call failed: {e}')
-            return
-
-        if not res.success:
-            self.get_logger().warn(f'Skeleton unsuccessful: {res.message}')
-            return
-
-        poses = res.poses.poses
-        self.get_logger().info(f'Got {len(poses)} poses from skeleton.')
-        self.drawing = poses
 
     def publish_pattern(self):
         """
@@ -190,17 +169,6 @@ class PatternNode(Node):
         self.get_logger().info(f'Published {shape}: {len(points)} stitches in {frame_id}')
         return True
 
-    def drawing_cb(self, msg):
-        """
-        Store the latest drawing pts, and republish if the drawing is selected.
-
-        :param msg: geometry_msgs/PoseArray of unordered skeleton pts, in meters in frame_id
-        """
-        self.drawing = [(pose.position.x, pose.position.y) for pose in msg.poses]
-        self.get_logger().info(f'Got a drawing with {len(self.drawing)} pts')
-        if self.get_parameter('shape').value == 'drawing':
-            self.publish_pattern()
-
     def drawing_stitches(self):
         """
         Turn the stored drawing pts into stitches along one continuous stroke.
@@ -210,7 +178,7 @@ class PatternNode(Node):
             or more than one stroke (the needle can't jump without cutting the thread)
         """
         if not self.drawing:
-            raise ValueError('no drawing received yet on drawing_points')
+            raise ValueError('no drawing received yet from get_skeleton')
         strokes = strokes_from_points(
             self.drawing,
             self.get_parameter('stitch_length').value,
@@ -226,8 +194,27 @@ class PatternNode(Node):
                              'only one continuous stroke can be stitched')
         return strokes[0]
 
+    async def fetch_drawing(self):
+        """
+        Ask the CV node for the approved drawing and store its pts.
+
+        :return: (True, '') if a drawing was stored, else (False, reason)
+        """
+        if not self.get_skeleton_poses_cli.service_is_ready():
+            return False, 'get_skeleton service not available (is edge_extraction running?)'
+        res = await self.get_skeleton_poses_cli.call_async(GetSkeleton.Request())
+        if not res.success:
+            return False, f'drawing not approved: {res.message}'
+        self.drawing = [(pose.position.x, pose.position.y) for pose in res.poses.poses]
+        self.get_logger().info(f'Got a drawing with {len(self.drawing)} pts')
+        try:
+            self.drawing_stitches()  # check it is stitchable before anything changes
+        except ValueError as error:
+            return False, str(error)
+        return True, ''
+
 # BEGIN CITATION [4]
-    def select_pattern_cb(self, request, response):
+    async def select_pattern_cb(self, request, response):
         """
         Set the pattern from the GUI's values and republish it.
 
@@ -248,6 +235,13 @@ class PatternNode(Node):
             response.result.successful = False
             response.result.reason = f'pattern_node cannot make "{shape}" yet'
             return response
+        if shape == 'drawing':
+            # Get a fresh drawing first, so a failed capture changes nothing
+            ok, reason = await self.fetch_drawing()
+            if not ok:
+                response.result.successful = False
+                response.result.reason = reason
+                return response
 
         # Translate the GUI's names to this node's params, set them all or none
         result = self.set_parameters_atomically([

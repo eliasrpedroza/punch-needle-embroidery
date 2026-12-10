@@ -14,7 +14,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_srvs.srv import Empty
 
-from motion_planning_msgs.srv import GetSkeleton
+from motion_planning_interfaces.srv import GetSkeleton
 from motion_planning.tuning import Tuner, VisionPipeline
 
 
@@ -52,6 +52,7 @@ class EdgeExtract(Node):
         self.pipe = VisionPipeline(self.config_path, box_side_pix=box_side_pix)
         self.tuner = Tuner(self.pipe, image_path=share_dir / 'jpegs' / 'logo.jpeg', img_dir=share_dir / 'jpegs', should_stop=lambda: not rclpy.ok())
         self._latest_msg = None
+        self._bound = None  # (x_min, x_max, y_min, y_max) of the fabric, meters in platform
         self._tuning = False
 
         self.mecbg = MutuallyExclusiveCallbackGroup()
@@ -59,7 +60,7 @@ class EdgeExtract(Node):
         # Subscribers
         # adjust this to match the posted projection image file
         self.create_subscription(Image, img_topic, self.image_callback, qos_profile_sensor_data, callback_group=self.mecbg)
-        self.create_subscription(PolygonStamped, 'fabric_bound', 10)
+        self.create_subscription(PolygonStamped, 'fabric_bound', self.bound_callback, 10)
         # Publishers
 
         # Services
@@ -73,10 +74,27 @@ class EdgeExtract(Node):
         """Keep the newest roi image."""
         self._latest_msg = msg
 
+    def bound_callback(self, msg):
+        """Keep the fabric's bounding box (corners in the platform frame)."""
+        xs = [p.x for p in msg.polygon.points]
+        ys = [p.y for p in msg.polygon.points]
+        self._bound = (min(xs), max(xs), min(ys), max(ys))
+
     def skeleton_to_poses(self, skel, header) -> PoseArray:
-        """Convert skeleton to a pose array, order does not matter yet."""
+        """
+        Convert skeleton pixels to pts in meters in the platform frame (order does not matter).
+
+        The skeleton image covers the fabric's bounding box: pixel (0, 0) is its top-left
+        corner, image x goes along platform +x, and image rows go along platform -y.
+        """
+        x_min, x_max, y_min, y_max = self._bound
+        rows, cols = skel.shape[:2]
+        x_per_px = (x_max - x_min) / cols
+        y_per_px = (y_max - y_min) / rows
+
         pose_array = PoseArray()
         pose_array.header = header
+        pose_array.header.frame_id = 'platform'
 
         coords = cv2.findNonZero(skel)
         if coords is None:
@@ -86,8 +104,8 @@ class EdgeExtract(Node):
 
         for x, y in pts:
             pose = Pose()
-            pose.position.x = float(x)
-            pose.position.y = float(y)
+            pose.position.x = float(x_min + (x + 0.5) * x_per_px)
+            pose.position.y = float(y_max - (y + 0.5) * y_per_px)
             pose.position.z = 0.0
             pose.orientation.w = 1.0
             pose_array.poses.append(pose)
@@ -99,6 +117,9 @@ class EdgeExtract(Node):
         msg = self._latest_msg
         if msg is None:
             response.message = "no image recieved yet"
+            return response
+        if self._bound is None:
+            response.message = 'no fabric_bound received yet (is platform_node running?)'
             return response
 
         try:
@@ -127,7 +148,7 @@ class EdgeExtract(Node):
             if msg is None:
                 frame = None
             else:
-                frame = self.bridge.cv2_to_imgmsg(msg, 'bgr8')
+                frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
 
             if self.mode == 'edge':
                 self.tuner.tune_edges(frame)
