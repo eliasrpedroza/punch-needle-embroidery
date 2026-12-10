@@ -417,14 +417,18 @@ class Stitch(Node):
                 max_velocity_scaling_factor=0.05,max_acceleration_scaling_factor=0.05,tool='needle',execute=True
             )
 
-        # 3. Average the four measurements
-        self.fabric_z = float(np.max(z_measurements))
-
-        self.T_world_stitchorigin[2, 3] = self.fabric_z
-
-        self.get_logger().info(f'Fabric Z measurements: {z_measurements}')
-        self.get_logger().info(f'fabric Z: {self.fabric_z:.6f} m')
-        self.get_logger().info(f'Z standard deviation: 'f'{np.std(z_measurements) * 1000:.3f} mm')
+        # 3. Use the highest valid measurement (need at least 2 valid probes)
+        enough = len(z_measurements) >= 2
+        self.get_logger().info(
+            f'Fabric Z measurements ({len(z_measurements)}/4 valid): {z_measurements}'
+        )
+        if enough:
+            self.fabric_z = float(np.max(z_measurements))
+            self.T_world_stitchorigin[2, 3] = self.fabric_z
+            self.get_logger().info(f'fabric Z: {self.fabric_z:.6f} m')
+            self.get_logger().info(
+                f'Z standard deviation: {np.std(z_measurements) * 1000:.3f} mm'
+            )
 
         # 4. Return above original stitch origin
         await self.planner.plan_cartesian(
@@ -432,8 +436,10 @@ class Stitch(Node):
             max_velocity_scaling_factor=0.05,max_acceleration_scaling_factor=0.05,tool='needle',execute=True
         )
 
-        if len(z_measurements) != 4:
-            self.get_logger().error('Fabric calibration failed')
+        if not enough:
+            self.get_logger().error(
+                f'Fabric calibration failed: only {len(z_measurements)}/4 valid probes (need 2)'
+            )
             return False
 
         return True
