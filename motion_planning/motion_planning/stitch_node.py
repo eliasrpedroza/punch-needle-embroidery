@@ -168,7 +168,7 @@ class Stitch(Node):
         return (R @ np.array([dx, dy, 0.0]))[:2]
 
     # CB and Helpers -----------------------------------------------
-    
+
     # Begin Citation [1f]
     def joint_state_cb(self, msg):
         self.joint_positions.update(zip(msg.name, msg.position)
@@ -261,7 +261,7 @@ class Stitch(Node):
                 x=currentx, y=currenty, z=world_stitchoriginTF[2,3] + self.stitch_clearance
             )
             await self.planner.plan_cartesian(
-                [Pose(position=fabric_stich_pose)], orientation=current_orientation, 
+                [Pose(position=fabric_stich_pose)], orientation=current_orientation,
                 max_velocity_scaling_factor=0.5, max_acceleration_scaling_factor=0.5, tool = "needle", execute=True
             )
 
@@ -280,7 +280,7 @@ class Stitch(Node):
 
                 await self.planner.plan_cartesian(
                     [Pose(position=unwind_pose)],orientation=current_orientation,
-                    max_velocity_scaling_factor=1.,max_acceleration_scaling_factor=1.,tool='needle',execute=True
+                    max_velocity_scaling_factor=.75,max_acceleration_scaling_factor=.75,tool='needle',execute=True
                 )
 
                 # Get updated joint positions after retracting
@@ -292,14 +292,14 @@ class Stitch(Node):
 
             quat = Rotation.from_euler('xyz', [180, 0, th], degrees=True).as_quat()
             new_orientation = Quaternion(x=float(quat[0]), y=float(quat[1]),z=float(quat[2]),w=float(quat[3]))
-            
+
             fabric_orientation_pose = Point(
                 x=currentx, y=currenty, z=world_stitchoriginTF[2,3] + self.stitch_clearance
             )
 
             await self.planner.plan_cartesian(
-                [Pose(position=fabric_orientation_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=1., max_acceleration_scaling_factor=1., tool = "needle", execute=True
+                [Pose(position=fabric_orientation_pose)], orientation=new_orientation,
+                max_velocity_scaling_factor=0.75, max_acceleration_scaling_factor=.75, tool = "needle", execute=True
             )
 
 
@@ -308,7 +308,7 @@ class Stitch(Node):
                 x=nextx, y=nexty, z=world_stitchoriginTF[2,3] + self.stitch_clearance
             )
             await self.planner.plan_cartesian(
-                [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation, 
+                [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation,
                 max_velocity_scaling_factor=1., max_acceleration_scaling_factor=1., tool = "needle", execute=True
             )
 
@@ -317,7 +317,7 @@ class Stitch(Node):
                 x=nextx, y=nexty, z=world_stitchoriginTF[2,3] - self.stitch_depth
             )
             await self.planner.plan_cartesian(
-                [Pose(position=fabric_pierce_pose)], orientation=new_orientation, 
+                [Pose(position=fabric_pierce_pose)], orientation=new_orientation,
                 max_velocity_scaling_factor=0.75, max_acceleration_scaling_factor=0.75, tool = "needle", execute=True
             )
 
@@ -326,11 +326,11 @@ class Stitch(Node):
                     x=nextx, y=nexty, z=world_stitchoriginTF[2,3] +self.stitch_clearance
                 )
                 await self.planner.plan_cartesian(
-                    [Pose(position=fabric_end_pose)], orientation=new_orientation, 
+                    [Pose(position=fabric_end_pose)], orientation=new_orientation,
                     max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
                 )
 
-        return 
+        return
 
     async def fabric_z_calibration(self): # Citation [1e]
 
@@ -451,7 +451,7 @@ class Stitch(Node):
             x=world_stitchoriginTF[0,3], y=world_stitchoriginTF[1,3], z=world_stitchoriginTF[2,3] - self.stitch_depth
         )
         await self.planner.plan_cartesian(
-            [Pose(position=fabric_pierce_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0), 
+            [Pose(position=fabric_pierce_pose)], orientation=Quaternion(x=1.0, y=0.0, z=0.0, w=0.0),
             max_velocity_scaling_factor=0.01, max_acceleration_scaling_factor=0.01, tool = "needle", execute=True
         )
         self.get_logger().info('Initial stitch pierced')
@@ -465,14 +465,14 @@ class Stitch(Node):
         # self.get_logger().info(f'Needle XYZ: {x:.6f}, {y:.6f}, {z:.6f}')
 
         self.fabric_calibrated = await self.fabric_z_calibration()
-        
+
         if self.fabric_calibrated:
             self.get_logger().info(f'fabric z calibrated')
             await self.initial_stitch()
 
         return response
-    
-    async def setup_cb(self, request, response): 
+
+    async def setup_cb(self, request, response):
 
         self.fabric_calibrated = await self.fabric_z_calibration()
 
@@ -481,7 +481,7 @@ class Stitch(Node):
 
         return response
 
-        
+
     async def single_stitch_cb(self, request, response):
 
         world_stitchoriginTF = self.get_originTF()
