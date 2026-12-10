@@ -30,6 +30,7 @@ class Job:
     cancelled: bool = False
     status: str=''
     skeleton: object = None
+# end citation
 
 
 class EdgeExtract(Node):
@@ -53,6 +54,8 @@ class EdgeExtract(Node):
         box_side_pix = round(self.get_parameter('box_length').value
                              * self.get_parameter('pix_per_stitch').value
                              / self.get_parameter('stitch_length').value)
+
+        self.approve_timeout = self.get_parameter('approval_timeout').value
 
         # Class attributes
         # ai citation
@@ -85,17 +88,65 @@ class EdgeExtract(Node):
 
 
     # executor thread callbacks
+    # ai help for use of lock
     def image_callback(self, msg):
         """Keep the newest roi image."""
+        with self._lock:
+            self._latest_msg = msg
 
-    def img_to_cv2(self):
+    def latest_frame(self):
         """Return the newest roi image in cv2 format using the bridge."""
+        with self._lock:
+            msg = self._latest_msg
+        if msg is None:
+            return None, None
+        else:
+            return self.bridge.imgmsg_to_cv2(msg, 'bgr8'), msg.header
+    # end citation
 
     def get_skeleton_callback(self, request, response):
         """Queue a get skeleton job, wait for GUI thread to finish, then return approved mask."""
+        response.success = False
+
+        # handle state machine
+        if self._tuning:
+            response.message = 'tuning in progress'
+            return response
+
+        frame, header = self.latest_frame()
+        if frame is None:
+            response.message = 'no image recieved from topic yet'
+            return response
+
+        # initialize a job object
+        job = Job('skeleton', frame, header)
+        self.jobs.put(job)
+
+        # timeout if job takes too long
+        if not job.done.wait(self.approve_timeout):
+            job.cancelled = True
+            response.message = 'timed out'
+            return response
+
+        response.message = job.status
+        if job.status == 'approved':
+            response.success = True
+            response.mask = self.bridge.cv2_to_imgmsg(job.skeleton, encoding='mono8')
+            response.mask.header = job.header
+
+        return response
 
     def tune_cv_callback(self, request, response):
         """Start the tuner on the latest frame, return immediately."""
+        with self._lock:
+            if self._tuning:
+                self.get_logger().warn('ignoring tune_cv b/c already open')
+                return response
+            self._tuning = True
+        frame, _ = self.latest_frame()
+        job = Job('tune', frame)
+        self.jobs.put(job)
+        return response
 
     # main thread
     def gui_loop(self):
@@ -109,20 +160,38 @@ class EdgeExtract(Node):
                 job.done.set()
                 continue
 
-        try:
-            if job.kind == 'tune':
-                self.run_tune(job)
-            else:
-                self.run_skeleton(job)
-        except Exception as e:
-            self.get_logger().error(f'{job.kind} job failed with {e}')
-            job.status = 'error'
-        finally:
-            if job.kind == 'tune':
-                with self._lock:
-                    self._tuning = False
-            job.done.set()
+            try:
+                if job.kind == 'tune':
+                    self.run_tune(job)
+                else:
+                    self.run_skeleton(job)
+            except Exception as e:
+                self.get_logger().error(f'{job.kind} job failed with {e}')
+                job.status = 'error'
+            finally:
+                if job.kind == 'tune':
+                    with self._lock:
+                        self._tuning = False
+                job.done.set()
 
+    def run_tune(self, job):
+        """Open the tuner and save to TOML on 's' and reload on exit."""
+        if self.get_parameter('tune_mode').value == 'edges':
+            self.tuner.tune_edges(job.frame)
+        else:
+            self.tuner.tune_processing(job.frame)
+
+    def run_skeleton(self, job):
+        """Run the cv pipeline on the job frame, prompt user for approval."""
+        roi, skel, _ = self.pipe.cv_pipeline(job.frame)
+        job.skeleton = skel
+
+        # confirm a path exists
+        if cv2.countNonZero(skel) == 0:
+            job.status = 'no stitch path'
+            return
+
+        job.status = self.tuner.approve_mask(roi, skel, timeout=self.approve_timeout)
 
    
     # def declare_int_slider(self, name, default, min, max, description, step=1):
