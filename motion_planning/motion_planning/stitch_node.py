@@ -60,6 +60,8 @@ class Stitch(Node):
         self.declare_parameter('stitch_length', 0.004)
         self.declare_parameter('stitch_origin', [0.0, 0.0, -0.02])
         self.declare_parameter('calibration_spacing', 0.02)
+        # Wait after each probe touches the fabric, before retracting (s)
+        self.declare_parameter('contact_settle_time', 0.5)
         # Shift of the whole pattern from where pattern_node placed it, [dx, dy] in meters in
         # the platform frame. Read at each stitch_pattern call, so it can change without Setup.
         self.declare_parameter('start_offset', [0.0, 0.0])
@@ -71,6 +73,7 @@ class Stitch(Node):
         self.stitch_length = self.get_parameter('stitch_length').value
         self.stitch_origin = self.get_parameter('stitch_origin').value
         self.calibration_spacing = self.get_parameter('calibration_spacing').value
+        self.contact_settle_time = self.get_parameter('contact_settle_time').value
 
         group = self.declare_parameter('group_name', 'ur_manipulator').value
         frame = self.declare_parameter('base_frame', 'base_link').value
@@ -118,6 +121,13 @@ class Stitch(Node):
     # TF Helper Functions -----------------------------
 
     # Begin Citation [1a]
+    async def settle(self, seconds):
+        """Wait without blocking the executor, so TF and joint states keep updating."""
+        done = Future()
+        timer = self.create_timer(seconds, lambda: done.done() or done.set_result(None))
+        await done
+        self.destroy_timer(timer)
+
     def lookup_T(self, parent, child):
         """Return homogeneous transformation matrix between two frames."""
 
@@ -406,6 +416,10 @@ class Stitch(Node):
                 measured_z = float(world_needleTF[2, 3])
                 z_measurements.append(measured_z)
                 self.get_logger().info(f'Measured Z: {measured_z:.6f} m')
+
+            # A contact stop is not instant: let the arm come to rest first, or the
+            # retract is planned from a stale state and MoveIt refuses to execute it
+            await self.settle(self.contact_settle_time)
 
             # Retract vertically before any XY movement
             world_needleTF = self.get_needleTF()

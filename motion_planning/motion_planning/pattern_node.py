@@ -199,7 +199,7 @@ class PatternNode(Node):
         :param msg: geometry_msgs/PolygonStamped of the fabric corners
         """
         if msg.header.frame_id != self.get_parameter('frame_id').value:
-            self.get_logger().warn(
+            self.get_logger().warning(
                 f'fabric_bound is in {msg.header.frame_id}, not frame_id: not used', once=True)
             return
         xs = [pt.x for pt in msg.polygon.points]
@@ -214,7 +214,7 @@ class PatternNode(Node):
         :raises ValueError: if any stitch is outside, saying by how much
         """
         if self.bound is None:
-            self.get_logger().warn('No fabric_bound yet: pattern not checked against '
+            self.get_logger().warning('No fabric_bound yet: pattern not checked against '
                                    'the fabric edge', once=True)
             return
         margin = self.get_parameter('edge_margin').value
