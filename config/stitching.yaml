@@ -8,6 +8,7 @@
     travel_clearance: 0.02 # Height above fabric that needle moves when travelling
     stitch_length: 0.004
     calibration_spacing: 0.02 # spacing between z calibration probes
+    start_offset: [0.0, 0.0] # shift of the first stitch from the stitch origin [dx, dy] m, platform frame (the GUI can change it)
 
     # Guesses, not measured yet
     stitch_origin: [0.0, 0.0, -0.02]

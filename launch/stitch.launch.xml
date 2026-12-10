@@ -29,7 +29,5 @@
     <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
   </node>
 
-<node pkg="motion_planning" exec="gui">
-    <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
-  </node>
+  <!-- No gui node here: the gui (ros2 run motion_planning gui) starts this launch file. -->
 </launch>

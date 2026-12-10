@@ -60,6 +60,9 @@ class Stitch(Node):
         self.declare_parameter('stitch_length', 0.004)
         self.declare_parameter('stitch_origin', [0.0, 0.0, -0.02])
         self.declare_parameter('calibration_spacing', 0.02)
+        # Shift of the first stitch from the calibrated stitch origin, [dx, dy] in meters in
+        # the platform frame. Read at each stitch_pattern call, so it can change without Setup.
+        self.declare_parameter('start_offset', [0.0, 0.0])
 
         self.needle_offset = self.get_parameter('needle_offset').value
         self.stitch_depth = self.get_parameter('stitch_depth').value
@@ -156,6 +159,13 @@ class Stitch(Node):
             raise RuntimeError('Stitch origin has not been localized')
 
         return self.T_world_stitchorigin
+
+    def start_offset_world(self):
+        """Return the start_offset param as an [dx, dy] shift in the world frame."""
+        dx, dy = self.get_parameter('start_offset').value
+        # start_offset is given in the platform frame; rotate it into world
+        R = np.eye(3) if self.T_world_frameedge is None else self.T_world_frameedge[:3, :3]
+        return (R @ np.array([dx, dy, 0.0]))[:2]
 
     # CB and Helpers -----------------------------------------------
     
@@ -299,7 +309,7 @@ class Stitch(Node):
             )
             await self.planner.plan_cartesian(
                 [Pose(position=forward_fabric_stich_pose)], orientation=new_orientation, 
-                max_velocity_scaling_factor=.1, max_acceleration_scaling_factor=.1, tool = "needle", execute=True
+                max_velocity_scaling_factor=1., max_acceleration_scaling_factor=1., tool = "needle", execute=True
             )
 
             # 3. Pierce ----------------------------------------------------------
@@ -499,210 +509,6 @@ class Stitch(Node):
             return wrist
 
     # End citation [1f]
-        
-    # async def stitch_pattern_cb(self, request, response):
-
-    #     # TODO temporary pattern trajectory until pattern node is made
-
-    #     # #STRAIGHT LINE TEMP PATTERN
-    #     # world_stitchoriginTF = self.get_originTF()
-    #     # x = world_stitchoriginTF[0,3]
-    #     # y = world_stitchoriginTF[1,3]
-    #     # th = 0.0
-    #     # temp_pattern = []
-    #     # for i in range(10):
-    #     #     temp_pattern.append(y+self.stitch_length+(self.stitch_length*i))
-
-    #     # # SPIRAL TEMP PATTERN AI GENERATED
-    #     # world_stitchoriginTF = self.get_originTF()
-    #     # world_needleTF = self.get_needleTF()
-
-    #     # # Stitch origin
-    #     # x = world_stitchoriginTF[0, 3]
-    #     # y = world_stitchoriginTF[1, 3]
-
-    #     # # Current forward direction of needle (negative gripper Y)
-    #     # needle_y = -world_needleTF[:3, 1]
-
-    #     # start_heading = np.arctan2(
-    #     #     needle_y[1], needle_y[0]
-    #     # )
-
-    #     # # SPIRAL PARAMETERS --------------------------------------
-    #     # radius = 0.040
-    #     # turns = 1.5
-
-    #     # theta_max = turns * 2 * np.pi
-    #     # theta = np.linspace(0, theta_max, 5000)
-
-    #     # r = radius * theta / theta_max
-
-    #     # # Generate dense spiral coordinates
-    #     # spiral_x = x + r * np.cos(theta)
-    #     # spiral_y = y + r * np.sin(theta)
-
-    #     # # Calculate cumulative distance along spiral
-    #     # dx = np.diff(spiral_x)
-    #     # dy = np.diff(spiral_y)
-
-    #     # distance = np.concatenate((
-    #     #     [0.0],
-    #     #     np.cumsum(np.sqrt(dx**2 + dy**2))
-    #     # ))
-
-    #     # # Resample at stitch length intervals
-    #     # stitch_distances = np.arange(
-    #     #     self.stitch_length,
-    #     #     distance[-1],
-    #     #     self.stitch_length
-    #     # )
-
-    #     # stitch_x = np.interp(stitch_distances, distance, spiral_x)
-    #     # stitch_y = np.interp(stitch_distances, distance, spiral_y)
-
-    #     # if len(stitch_x) == 0:
-    #     #     self.get_logger().error('Empty stitch pattern')
-    #     #     return response
-
-    #     # # ALIGN SPIRAL WITH CURRENT NEEDLE HEADING ----------------
-
-    #     # first_heading = np.arctan2(
-    #     #     stitch_y[0] - y,
-    #     #     stitch_x[0] - x
-    #     # )
-
-    #     # rotation = start_heading - first_heading
-
-    #     # dx = stitch_x - x
-    #     # dy = stitch_y - y
-
-    #     # stitch_x = x + dx * np.cos(rotation) - dy * np.sin(rotation)
-    #     # stitch_y = y + dx * np.sin(rotation) + dy * np.cos(rotation)
-
-    #     # # GENERATE PATTERN TRAJECTORY -----------------------------
-
-    #     # temp_pattern = []
-
-    #     # prevx = x
-    #     # prevy = y
-
-    #     # for nextx, nexty in zip(stitch_x, stitch_y):
-
-    #     #     # Direction of movement between consecutive stitches
-    #     #     dx = nextx - prevx
-    #     #     dy = nexty - prevy
-
-    #     #     # Align needle with direction of travel
-    #     #     th = np.degrees(np.arctan2(dy, dx)) - 90
-
-    #     #     # Normalize orientation
-    #     #     th = (th + 180) % 360 - 180
-
-    #     #     temp_pattern.append((
-    #     #         float(nextx),
-    #     #         float(nexty),
-    #     #         float(th)
-    #     #     ))
-
-    #     #     prevx = nextx
-    #     #     prevy = nexty
-
-    #     # # Hardcoded continuous fill path, in millimeters.
-    #     # # The first point is anchored to the existing initial stitch.
-    #     # vertices = np.array([
-    #     #     [1.500, 1.500], [16.451, 1.500], [16.451, 4.462],
-    #     #     [1.500, 4.462], [1.500, 7.423], [16.451, 7.423],
-    #     #     [16.357, 10.385], [1.500, 10.385], [1.500, 13.346],
-    #     #     [14.609, 13.346], [12.861, 16.308], [1.500, 16.308],
-    #     #     [1.500, 19.269], [11.113, 19.269], [9.365, 22.231],
-    #     #     [1.500, 22.231], [1.500, 25.192], [7.617, 25.192],
-    #     #     [5.869, 28.154], [1.500, 28.154], [1.500, 31.115],
-    #     #     [4.646, 31.115], [4.646, 34.077], [1.500, 34.077],
-    #     #     [1.500, 37.038], [4.646, 37.038], [4.646, 40.000],
-    #     #     [1.500, 40.000], [1.500, 42.962], [4.646, 42.962],
-    #     #     [4.646, 45.923], [1.500, 45.923], [1.500, 48.885],
-    #     #     [4.646, 48.885], [4.646, 51.846], [1.500, 51.846],
-    #     #     [1.500, 54.808], [4.646, 54.808], [4.646, 57.769],
-    #     #     [1.500, 57.769], [1.500, 60.731], [21.983, 60.731],
-    #     #     [23.725, 57.769], [5.753, 57.769], [7.498, 54.808],
-    #     #     [25.466, 54.808], [27.208, 51.846], [9.243, 51.846],
-    #     #     [10.987, 48.885], [28.950, 48.885], [30.692, 45.923],
-    #     #     [12.732, 45.923], [14.477, 42.962], [32.433, 42.962],
-    #     #     [34.175, 40.000], [16.222, 40.000], [17.967, 37.038],
-    #     #     [35.917, 37.038], [37.659, 34.077], [19.712, 34.077],
-    #     #     [21.457, 31.115], [39.401, 31.115], [41.142, 28.154],
-    #     #     [23.202, 28.154], [24.947, 25.192], [42.884, 25.192],
-    #     #     [44.626, 22.231], [26.692, 22.231], [28.437, 19.269],
-    #     #     [48.939, 19.269], [48.939, 16.308], [30.181, 16.308],
-    #     #     [31.926, 13.346], [48.939, 13.346], [48.939, 10.385],
-    #     #     [33.671, 10.385], [35.416, 7.423], [48.939, 7.423],
-    #     #     [48.939, 4.462], [37.161, 4.462], [38.906, 1.500],
-    #     #     [48.939, 1.500], [48.939, 22.231], [45.793, 22.231],
-    #     #     [45.793, 25.192], [48.939, 25.192], [48.939, 28.154],
-    #     #     [45.793, 28.154], [45.793, 31.115], [48.939, 31.115],
-    #     #     [48.939, 34.077], [45.793, 34.077], [45.793, 37.038],
-    #     #     [48.939, 37.038], [48.939, 40.000], [45.793, 40.000],
-    #     #     [45.793, 42.962], [48.939, 42.962], [48.939, 45.923],
-    #     #     [45.793, 45.923], [45.793, 48.885], [48.939, 48.885],
-    #     #     [48.939, 51.846], [44.571, 51.846], [42.822, 54.808],
-    #     #     [48.939, 54.808], [48.939, 57.769], [41.074, 57.769],
-    #     #     [39.326, 60.731], [48.939, 60.731], [48.939, 63.692],
-    #     #     [37.578, 63.692], [35.830, 66.654], [48.939, 66.654],
-    #     #     [48.939, 69.615], [34.082, 69.615], [33.988, 72.577],
-    #     #     [48.939, 72.577], [48.939, 75.538], [33.988, 75.538],
-    #     #     [33.988, 78.500], [48.939, 78.500], [45.793, 20.247],
-    #     #     [41.142, 28.154], [37.659, 34.077], [35.917, 37.038],
-    #     #     [34.175, 40.000], [30.692, 45.923], [28.950, 48.885],
-    #     #     [27.208, 51.846], [25.466, 54.808], [21.983, 60.731],
-    #     #     [20.241, 63.692], [1.500, 63.692], [1.500, 66.654],
-    #     #     [18.499, 66.654], [16.758, 69.615], [1.500, 69.615],
-    #     #     [1.500, 72.577], [15.016, 72.577], [13.274, 75.538],
-    #     #     [1.500, 75.538], [1.500, 78.500], [11.532, 78.500],
-    #     # ], dtype=float)
-
-    #     # height = 0.080  # Logo height in meters (approximate)
-    #     # vertices = (vertices - vertices[0]) * (height / 80.0)
-    #     # origin = self.get_originTF()[:2, 3]
-    #     # vertices += origin
-
-    #     # # Require the initial stitch to be at the start of the N.
-    #     # current_xy = self.get_needleTF()[:2, 3]
-    #     # if np.linalg.norm(current_xy - vertices[0]) > 0.001:
-    #     #     self.get_logger().error('Needle is not at the pattern start')
-    #     #     return response
-
-    #     # # Resample EACH segment so corners are preserved.
-    #     # temp_pattern = []
-    #     # for start, end in zip(vertices[:-1], vertices[1:]):
-    #     #     delta = end - start
-    #     #     length = np.linalg.norm(delta)
-    #     #     if length < 1e-9:
-    #     #         continue
-    #     #     count = max(1, int(np.ceil(length / self.stitch_length)))
-    #     #     th = np.degrees(np.arctan2(delta[1], delta[0])) - 90
-    #     #     th = (th + 180) % 360 - 180
-    #     #     for j in range(1, count + 1):
-    #     #         x, y = start + delta * (j / count)
-    #     #         temp_pattern.append((float(x), float(y), float(th)))
-
-                
-    #     # self.pattern_traj = temp_pattern
-
-    #     # if self.pattern_traj is not None:
-    #     #     for pos in self.pattern_traj:
-    #     #         if pos == self.pattern_traj[-1]:
-    #     #             await self.stitch(x = x, y = pos, th=th, end=True)
-    #     #         else:
-    #     #             await self.stitch(x = x, y = pos, th=th, end=False)
-
-    #     if self.pattern_traj is not None:
-    #         for i, (x, y, th) in enumerate(self.pattern_traj):
-
-    #             end = i == len(self.pattern_traj) - 1
-
-    #             await self.stitch(x=x, y=y, th=th, end=end)
-
-    #     return response
 
     async def stitch_pattern_cb(self, request, response):
 
@@ -716,8 +522,13 @@ class Stitch(Node):
 
         poses = self.pattern_traj.poses
 
-        # Get calibrated stitch origin
-        origin = self.get_originTF()[:2, 3]
+        # Get calibrated stitch origin, shifted by the start_offset param
+        offset_world = self.start_offset_world()
+        origin = self.get_originTF()[:2, 3] + offset_world
+        self.get_logger().info(
+            f'First stitch at world XY {origin} '
+            f'(start_offset {offset_world * 1000} mm from the stitch origin)'
+        )
 
         # Get first point of pattern
         start = np.array([

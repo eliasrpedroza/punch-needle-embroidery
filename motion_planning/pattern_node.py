@@ -10,6 +10,7 @@ PUBLISHERS:
     pattern (geometry_msgs/PoseArray): stitch pts in frame_id, in the order
         they are stitched. Each pose is one punch at position x, y in meters
         (z = 0), and a yaw equal to the dir of travel. The first pose is the start pt.
+        For a closed shape the last pose repeats the first, to close the loop.
     pattern_marker (visualization_msgs/Marker): the pattern as a line, to see on RViz
 
 PARAMETERS:
@@ -33,6 +34,7 @@ from geometry_msgs.msg import Point, Pose, PoseArray, Quaternion
 from motion_planning.pattern import (
     as_stroke, make_shape, place, resample, SHAPE_NAMES, travel_directions
     )
+import numpy as np
 from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -133,6 +135,10 @@ class PatternNode(Node):
         except ValueError as error:
             self.get_logger().error(f'Pattern not published: {error}')
             return False
+        if closed:
+            # resample leaves out the loop's return to the start; add it back as the
+            # last stitch, so the needle re-enters the first hole and closes the shape
+            points = np.vstack((points, points[:1]))
         headings = travel_directions(points)
 
         poses = PoseArray()
@@ -140,7 +146,7 @@ class PatternNode(Node):
         poses.header.stamp = self.get_clock().now().to_msg()
         poses.poses = [to_pose(x, y, h) for (x, y), h in zip(points, headings)]
         self.pattern_pub.publish(poses)
-        self.marker_pub.publish(line_marker(poses, closed))
+        self.marker_pub.publish(line_marker(poses))
 
         self.get_logger().info(f'Published {shape}: {len(points)} stitches in {frame_id}')
         return True
