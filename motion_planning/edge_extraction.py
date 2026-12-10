@@ -1,10 +1,12 @@
 """ROS node serving the ink-skeleton vision pipeline, with cv2 approval and live tuning."""
 from pathlib import Path
+import numpy as np
 
 import cv2
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from cv_bridge import CvBridge
+from geometry_msgs.msgs import Pose, PoseArray
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -61,8 +63,8 @@ class EdgeExtract(Node):
         # Publishers
 
         # Services
-        self._tune_cv_srv = self.create_service(Empty, 'tune_cv', self.tune_cv_callback, callback_group=self.recbg)
-        self._get_skeleton_srv = self.create_service(GetSkeleton, 'get_skeleton', self.get_skeleton_callback, callback_group=self.recbg)
+        self._tune_cv_srv = self.create_service(Empty, 'tune_cv', self.tune_cv_callback, callback_group=self.mecbg)
+        self._get_skeleton_srv = self.create_service(GetSkeleton, 'get_skeleton', self.get_skeleton_callback, callback_group=self.mecbg)
 
         # Clients?
 
@@ -71,9 +73,29 @@ class EdgeExtract(Node):
         """Keep the newest roi image."""
         self._latest_msg = msg
 
+    def skeleton_to_poses(self, skel, header) -> PoseArray:
+        """Convert skeleton to a pose array, order does not matter yet."""
+        pose_array = PoseArray()
+        pose_array.header = header
+
+        coords = cv2.findNonZero(skel)
+        if coords is None:
+            return pose_array
+
+        pts = coords.reshape(-1,2)
+
+        for x, y in pts:
+            pose = Pose()
+            pose.position.x = float(x)
+            pose.position.y = float(y)
+            pose.position.z = 0.0
+            pose.orientation.w = 1.0
+            pose_array.poses.append(pose)
+
+        return pose_array
+
     def get_skeleton_callback(self, request, response):
         """Run pipeline on newest roi, wait for GUI, then return approved mask."""
-        response.success = False
         msg = self._latest_msg
         if msg is None:
             response.message = "no image recieved yet"
@@ -94,8 +116,7 @@ class EdgeExtract(Node):
         response.message = status
         if status == 'approved':
             response.success = True
-            response.mask = self.bridge.cv2_to_imgmsg(skel, encoding='mono8')
-            response.mask.header = msg.header
+            response.poses = self.skeleton_to_poses(skel, msg.header)
 
         return response
 

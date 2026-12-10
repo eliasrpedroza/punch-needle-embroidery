@@ -241,6 +241,10 @@ class VisionPipeline:
         _, skel_path, cnts = self.run_ink(roi)
         return roi, skel_path, cnts
 
+    def take_capture(self, skel):
+        """Save a skeleton as the datatype expected by ros node for integration testing."""
+        
+
 
 class Tuner:
     """Open tuning windows and save config parameters for VisionPipeline."""
