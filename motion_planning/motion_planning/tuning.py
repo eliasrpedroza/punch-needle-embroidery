@@ -3,6 +3,7 @@
 import numpy as np
 import cv2
 import argparse
+import time
 from dataclasses import dataclass, asdict
 import tomlkit
 from pathlib import Path
@@ -249,9 +250,11 @@ class VisionPipeline:
 class Tuner:
     """Open tuning windows and save config parameters for VisionPipeline."""
 
-    def __init__(self, pipe, image_path=None, img_dir=None):
+    def __init__(self, pipe, image_path=None, img_dir=None, should_stop=None):
         """Wrap a pipeline instance, default tuning image is image_path, img_dir points to batch."""
         self.pipe = pipe
+        # Returns True when waiting windows should give up (e.g. ROS is shutting down)
+        self.should_stop = should_stop or (lambda: False)
         self.pipe = pipe
         self.image_path = Path(image_path) if image_path else None
         self.img_dir = Path(img_dir) if img_dir else None
@@ -393,7 +396,7 @@ class Tuner:
 
         self.run_sliders(self.edge_params, render)
 
-    def approve_mask(self, roi, skeleton):
+    def approve_mask(self, roi, skeleton, timeout=None):
         """Show roi skeleton overlay, returns a status string after approval."""
         overlay = roi.copy()
         overlay[skeleton > 0] = (0, 255, 0)
@@ -402,12 +405,20 @@ class Tuner:
         cv2.namedWindow(APPROVE_WINDOW, cv2.WINDOW_NORMAL)
         cv2.imshow(APPROVE_WINDOW, view)
 
-        
-        key = cv2.waitKey(50) & 0xFF
-        if key == ord('a'):
-            status = "approved"
-        if key in (ord('r'), 27) or cv2.getWindowProperty(APPROVE_WINDOW, cv2.WND_PROP_VISIBLE) < 1:
-            status = "rejected"
+        # Wait for a key: a = approve, r / Esc / closing the window = reject.
+        # Gives up after timeout seconds, or when should_stop() says so.
+        status = "rejected"
+        start = time.monotonic()
+        while not self.should_stop():
+            key = cv2.waitKey(50) & 0xFF
+            if key == ord('a'):
+                status = "approved"
+                break
+            if key in (ord('r'), 27) or cv2.getWindowProperty(APPROVE_WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            if timeout is not None and time.monotonic() - start > timeout:
+                status = "timed out"
+                break
 
         cv2.destroyWindow(APPROVE_WINDOW)
         cv2.waitKey(1)
