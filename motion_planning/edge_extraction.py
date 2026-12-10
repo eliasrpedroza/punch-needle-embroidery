@@ -235,11 +235,31 @@ class EdgeExtract(Node):
     #         yaml.safe_dump(yaml_format, f, default_flow_style=False)
 
 def main(args=None):
-    """Spin node until user interrupt."""
+    """Spin on background thread and run cv2 in main thread."""
     try:
         with rclpy.init(args=args):
             node = EdgeExtract()
-            rclpy.spin(node)
+            executor = MultiThreadedExecutor(num_threads=4)
+            executor.add_node(node)
+
+            # define how it spins
+            # ai citation
+            def spin():
+                try:
+                    executor.spin()
+                except ExternalShutdownException:
+                    pass
+
+            spin_thread = threading.Thread(target=spin, daemon=True)
+            spin_thread.start()
+            try:
+                node.gui_loop()
+            finally:
+                executor.shutdown()
+                spin_thread.join(timeout=2.0)
+
+            # end citation
+
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
 
