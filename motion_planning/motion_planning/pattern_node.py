@@ -42,6 +42,7 @@ from motion_planning.pattern import (
     travel_directions
 )
 import numpy as np
+from motion_planning_interfaces.srv import GetSkeleton
 from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -117,8 +118,32 @@ class PatternNode(Node):
         self.select_srv = self.create_service(
             SetParametersAtomically, 'select_pattern', self.select_pattern_cb
         )
+        # Client to call the get_skeleton service and grab the poses from the CV pipeline
+        self.get_skeleton_poses_cli = self.create_client(GetSkeleton, 'get_skeleton')
 
         self.publish_pattern()
+
+    def request_skeleton(self):
+        """Send request to the get_skeleton service."""
+        req = GetSkeleton.Request()
+        future = self.get_skeleton_poses_cli.call_async(req)
+        future.add_done_callback(self.on_skeleton_response)
+
+    def on_skeleton_response(self, future):
+        """Handle the response from the service when gui approval complete."""
+        try:
+            res = future.result()
+        except Exception as e:
+            self.get_logger().error(f'Service call failed: {e}')
+            return
+
+        if not res.success:
+            self.get_logger().warn(f'Skeleton unsuccessful: {res.message}')
+            return
+
+        poses = res.poses.poses
+        self.get_logger().info(f'Got {len(poses)} poses from skeleton.')
+        self.drawing = poses
 
     def publish_pattern(self):
         """

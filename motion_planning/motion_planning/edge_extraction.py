@@ -6,7 +6,7 @@ import cv2
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from cv_bridge import CvBridge
-from geometry_msgs.msgs import Pose, PoseArray
+from geometry_msgs.msg import Pose, PoseArray, PolygonStamped
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -29,7 +29,7 @@ class EdgeExtract(Node):
         self.bridge = CvBridge()
 
         # Parameters
-        self.declare_parameter('image_topic', 'roi_image')
+        self.declare_parameter('image_topic', 'fabric_topdown')
         self.declare_parameter('box_length', 0.20) # meters
         self.declare_parameter('stitch_length', 0.006) # meters
         self.declare_parameter('pix_per_stitch', 5)
@@ -59,7 +59,7 @@ class EdgeExtract(Node):
         # Subscribers
         # adjust this to match the posted projection image file
         self.create_subscription(Image, img_topic, self.image_callback, qos_profile_sensor_data, callback_group=self.mecbg)
-
+        self.create_subscription(PolygonStamped, 'fabric_bound', 10)
         # Publishers
 
         # Services
