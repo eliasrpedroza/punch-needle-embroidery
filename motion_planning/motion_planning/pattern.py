@@ -299,7 +299,7 @@ def strokes_from_points(points, spacing, max_gap, simplify_tolerance,
 # ................................................................................................
 # NOTE: DEFAULT SHAPES!!! + ability to translate and rotate them
 
-SHAPE_NAMES = ('line', 'circle', 'square', 'star', 'heart')
+SHAPE_NAMES = ('line', 'circle', 'square', 'star', 'heart', 'northwestern_n')
 
 
 def make_shape(name, size):
@@ -345,6 +345,9 @@ def make_shape(name, size):
         # to center it vertically too
         y = y - (y.max() + y.min()) / 2
         return (size / 32) * np.column_stack((x, y)), True
+
+    if shape == 'northwestern_n':
+        return northwestern_n(size), False
 
     raise ValueError(f'Unknown shape {name!r}, choose from {", ".join(SHAPE_NAMES)}')
 
