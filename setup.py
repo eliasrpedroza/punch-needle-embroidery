@@ -15,6 +15,8 @@ setup(
         ('share/' + package_name + '/launch', glob('launch/*.launch.*')),
         ('share/' + package_name + '/config', glob('config/*.yaml')),
         ('share/' + package_name + '/config/calib', glob('config/calib/*.calib')),
+        ('share/' + package_name + '/config', glob('config/*.toml')),
+        ('share/' + package_name + '/jpegs', glob('jpegs/*')),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],
@@ -31,6 +33,7 @@ setup(
             'platform_node = motion_planning.platform_node:main',
             'pattern_node = motion_planning.pattern_node:main',
             'cam_calib_node = motion_planning.cam_calib_node:main',
+            'edge_extraction = motion_planning.edge_extraction:main',
         ],
     },
     extras_require={
