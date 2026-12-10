@@ -60,7 +60,7 @@ class Stitch(Node):
         self.declare_parameter('stitch_length', 0.004)
         self.declare_parameter('stitch_origin', [0.0, 0.0, -0.02])
         self.declare_parameter('calibration_spacing', 0.02)
-        # Shift of the first stitch from the calibrated stitch origin, [dx, dy] in meters in
+        # Shift of the whole pattern from where pattern_node placed it, [dx, dy] in meters in
         # the platform frame. Read at each stitch_pattern call, so it can change without Setup.
         self.declare_parameter('start_offset', [0.0, 0.0])
 
@@ -522,13 +522,9 @@ class Stitch(Node):
 
         poses = self.pattern_traj.poses
 
-        # Get calibrated stitch origin, shifted by the start_offset param
+        # Get calibrated stitch origin (the platform origin), shifted by the start_offset param
         offset_world = self.start_offset_world()
         origin = self.get_originTF()[:2, 3] + offset_world
-        self.get_logger().info(
-            f'First stitch at world XY {origin} '
-            f'(start_offset {offset_world * 1000} mm from the stitch origin)'
-        )
 
         # Pattern poses are in the platform frame: turn them by the platform's yaw
         # in world, so the pattern follows the fabric's orientation
@@ -540,11 +536,13 @@ class Stitch(Node):
             for p in poses
         ])
 
-        # Get first point of pattern
-        start = xy[0]
-
-        # Calculate translation
-        offset = origin - start
+        # Keep each pose where pattern_node placed it on the platform: a drawing lands on
+        # the drawn line, a shape lands on its center param
+        offset = origin
+        self.get_logger().info(
+            f'First stitch at world XY {xy[0] + offset} '
+            f'(start_offset {offset_world * 1000} mm)'
+        )
 
         for i, pose in enumerate(poses):
 

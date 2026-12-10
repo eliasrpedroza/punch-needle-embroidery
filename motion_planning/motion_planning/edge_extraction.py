@@ -18,6 +18,23 @@ from motion_planning_interfaces.srv import GetSkeleton
 from motion_planning.tuning import Tuner, VisionPipeline
 
 
+def source_config_path():
+    """
+    Return config/tuning_params.toml in the motion_planning source folder.
+
+    Saving there keeps tuned values across rebuilds. Falls back to the installed copy
+    if the source folder can't be found (same search as cam_calib_node).
+    """
+    share = Path(get_package_share_directory('motion_planning'))
+    for parent in share.parents:
+        if (parent / 'src').is_dir():
+            for xml in (parent / 'src').rglob('package.xml'):
+                if '<name>motion_planning</name>' in xml.read_text():
+                    return xml.parent / 'config' / 'tuning_params.toml'
+            break
+    return share / 'config' / 'tuning_params.toml'
+
+
 class EdgeExtract(Node):
     """Serves the get skeleton and tune sv services, runs cv pipeline."""
 
@@ -47,7 +64,9 @@ class EdgeExtract(Node):
         # Class attributes
         # ai citation
         share_dir = Path(get_package_share_directory('motion_planning'))
-        self.config_path = share_dir / 'config' / 'tuning_params.toml'
+        # Load and save the tuned values in the source folder, so rebuilds keep them
+        self.config_path = source_config_path()
+        self.get_logger().info(f'Tuning params: {self.config_path}')
         # end ai citation
         self.pipe = VisionPipeline(self.config_path, box_side_pix=box_side_pix)
         self.tuner = Tuner(self.pipe, image_path=share_dir / 'jpegs' / 'logo.jpeg', img_dir=share_dir / 'jpegs', should_stop=lambda: not rclpy.ok())

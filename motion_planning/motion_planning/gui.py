@@ -66,16 +66,18 @@ class LaunchProcess:
         """
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self, demo):
+    def start(self, demo, foxglove=False):
         """
         Start the launch file.
 
         :param demo: True for mock hardware, False for the real robot
+        :param foxglove: True to also start the Foxglove bridge (needs foxglove_bridge)
         """
         if self.running():
             return
         env = dict(os.environ, PYTHONUNBUFFERED='1', RCUTILS_COLORIZED_OUTPUT='0')
-        cmd = LAUNCH_CMD + [f'demo:={"true" if demo else "false"}']
+        cmd = LAUNCH_CMD + [f'demo:={"true" if demo else "false"}',
+                            f'foxglove:={"true" if foxglove else "false"}']
         self.lines.put('$ ' + ' '.join(cmd))
         # Own session -> own process group, so stop() reaches every node launch started
         self.proc = subprocess.Popen(
@@ -268,6 +270,7 @@ class StitchPanel:
         self.contact = None  # None: not tried yet, True/False: last activation result
         self.contact_text = tk.StringVar(value=f'{CONTACT_CONTROLLER}: not active')
         self.demo = tk.BooleanVar(value=False)
+        self.foxglove = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value='Press Launch to start the stitching nodes.')
 
         root.title('Punch Needle | Stitch control')
@@ -302,11 +305,15 @@ class StitchPanel:
         self.contact_btn.pack(side='left', padx=6)
         self.demo_box = ttk.Checkbutton(system, text='Demo (mock hardware)', variable=self.demo)
         self.demo_box.pack(side='right')
+        # Off by default: not everyone has foxglove_bridge installed
+        self.foxglove_box = ttk.Checkbutton(system, text='Foxglove', variable=self.foxglove)
+        self.foxglove_box.pack(side='right', padx=(0, 6))
 
         patterns = ttk.LabelFrame(main, text='Pattern', padding=10)
         patterns.pack(fill='x', pady=(12, 0))
         self.pattern_btns = {}
-        for column, shape in enumerate(SHAPE_NAMES):
+        # 'drawing' asks edge_extraction for the approved drawing (see pattern_node)
+        for column, shape in enumerate(SHAPE_NAMES + ('drawing',)):
             button = ttk.Button(patterns, text=shape.capitalize(),
                                 command=lambda s=shape: self.select(s))
             button.grid(row=0, column=column, sticky='ew', padx=3)
@@ -360,7 +367,7 @@ class StitchPanel:
                 'and the e-stop must be in reach. Continue?'):
             return
         try:
-            self.launch.start(self.demo.get())
+            self.launch.start(self.demo.get(), self.foxglove.get())
         except OSError as exc:
             self.status.set(f'Could not start launch: {exc}')
             return
@@ -496,6 +503,7 @@ class StitchPanel:
 
         enable(self.launch_btn, not running)
         enable(self.demo_box, not running)
+        enable(self.foxglove_box, not running)
         enable(self.stop_btn, running)
         enable(self.setup_btn, setup_up and idle)
         stitch_up = running and self.ros.stitch.service_is_ready()

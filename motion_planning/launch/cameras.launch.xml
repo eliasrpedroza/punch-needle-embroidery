@@ -8,7 +8,7 @@
   <arg name="pointcloud" default="false" description="publish depth/color/points on both cameras"/>
   <arg name="use_wrist_tf" default="$(var use_wrist_cam)" description="publish tool0 -> camera_link"/>
   <arg name="use_scene_tf" default="$(var use_scene_cam)" description="publish base_link -> camera2_link"/>
-  <arg name="foxglove" default="false" description="also start the Foxglove bridge"/>
+  <arg name="foxglove" default="false" description="true: also start the Foxglove bridge on ws://localhost:foxglove_port (needs ros-lyrical-foxglove-bridge)"/>
   <arg name="foxglove_port" default="8765"/>
 
   <!-- Wrist D435i -->

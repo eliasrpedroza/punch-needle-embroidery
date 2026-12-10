@@ -2,6 +2,7 @@
   <arg name="demo" default="false"
        description="true: mock hardware (demo.launch.py); false: real UR, start_robot.launch.py must already be running"/>
   <arg name="wrist_camera" default="true" description="must match start_robot.launch.py wrist_camera:=..."/>
+  <arg name="foxglove" default="false" description="true: also start the Foxglove bridge (needs foxglove_bridge installed)"/>
 
   <!-- demo mode: mock hardware + MoveIt + RViz -->
   <include file="$(find-pkg-share ur7e_robotiq_moveit_config)/launch/demo.launch.py" if="$(var demo)">
@@ -18,13 +19,18 @@
   </node>
 
 
-  <include file="$(find-pkg-share motion_planning)/launch/cameras.launch.xml"></include>
+  <include file="$(find-pkg-share motion_planning)/launch/cameras.launch.xml">
+    <arg name="foxglove" value="$(var foxglove)"/>
+  </include>
 
 
   <node pkg="motion_planning" exec="stitch_node">
     <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
   </node>
   
+  <!-- Drawing capture: get_skeleton service + approve window, used when 'drawing' is loaded -->
+  <node pkg="motion_planning" exec="edge_extraction"/>
+
   <node pkg="motion_planning" exec="pattern_node">
     <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
   </node>

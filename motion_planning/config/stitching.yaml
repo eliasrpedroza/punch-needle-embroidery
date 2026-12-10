@@ -7,8 +7,9 @@
     stitch_clearance: 0.003 # Height above fabric that needle moves to when stitching
     travel_clearance: 0.02 # Height above fabric that needle moves when travelling
     stitch_length: 0.004
+    max_gap: 0.008 # pattern_node: drawing pts closer than this join into one stroke (faint lines drop ~5 mm)
     calibration_spacing: 0.02 # spacing between z calibration probes
-    start_offset: [0.0, 0.0] # shift of the first stitch from the stitch origin [dx, dy] m, platform frame (the GUI can change it)
+    start_offset: [0.0, 0.0] # shift of the whole pattern from where pattern_node placed it [dx, dy] m, platform frame (the GUI can change it)
 
     # Guesses, not measured yet
     stitch_origin: [0.0, 0.0, -0.02]
