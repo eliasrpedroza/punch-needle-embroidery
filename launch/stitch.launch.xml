@@ -13,6 +13,11 @@
     <arg name="wrist_camera" value="true"/>
   </include>
 
+      <node pkg="motion_planning" exec="platform_node">
+    <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
+  </node>
+
+
   <include file="$(find-pkg-share motion_planning)/launch/cameras.launch.xml"></include>
 
 
@@ -21,9 +26,6 @@
   </node>
   
   <node pkg="motion_planning" exec="pattern_node">
-    <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
-  </node>
-    <node pkg="motion_planning" exec="platform_node">
     <param from="$(find-pkg-share motion_planning)/config/stitching.yaml"/>
   </node>
 

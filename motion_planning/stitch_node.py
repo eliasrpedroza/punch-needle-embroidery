@@ -327,23 +327,23 @@ class Stitch(Node):
         self.fabric_calibrated = False
         self.fabric_z = None
 
-        # TODO: Temporary stitch origin until CV is implemented
-        self.T_world_stitchorigin = np.array([
-            [1., 0., 0., 0.032794],
-            [0., 1., 0., 0.363868],
-            [0., 0., 1., 0.184945],
-            [0., 0., 0., 1.]
-        ])
+        # # TODO: Temporary stitch origin until CV is implemented
+        # self.T_world_stitchorigin = np.array([
+        #     [1., 0., 0., 0.032794],
+        #     [0., 1., 0., 0.363868],
+        #     [0., 0., 1., 0.184945],
+        #     [0., 0., 0., 1.]
+        # ])
 
-        # try:
-        #     self.T_world_frameedge = self.lookup_T('world', 'platform')
-        # except tf2_ros.TransformException:
-        #     self.get_logger().error('Could not locate fabric frame')
-        #     return False
+        try:
+            self.T_world_frameedge = self.lookup_T('world', 'platform')
+        except tf2_ros.TransformException:
+            self.get_logger().error('Could not locate fabric frame')
+            return False
 
-        # self.T_world_stitchorigin = (
-        #     self.T_world_frameedge @ self.T_frameedge_stitchorigin
-        # )
+        self.T_world_stitchorigin = (
+            self.T_world_frameedge @ self.T_frameedge_stitchorigin
+        )
 
         x, y, z = map(float, self.T_world_stitchorigin[:3, 3])
         orientation = Quaternion(x=1.0, y=0.0, z=0.0, w=0.0)
