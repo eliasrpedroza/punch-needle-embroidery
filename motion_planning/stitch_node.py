@@ -530,22 +530,29 @@ class Stitch(Node):
             f'(start_offset {offset_world * 1000} mm from the stitch origin)'
         )
 
-        # Get first point of pattern
-        start = np.array([
-            poses[0].position.x,
-            poses[0].position.y
+        # Pattern poses are in the platform frame: turn them by the platform's yaw
+        # in world, so the pattern follows the fabric's orientation
+        R = np.eye(3) if self.T_world_frameedge is None else self.T_world_frameedge[:3, :3]
+        platform_yaw = np.arctan2(R[1, 0], R[0, 0])
+        c, s = np.cos(platform_yaw), np.sin(platform_yaw)
+        xy = np.array([
+            [c * p.position.x - s * p.position.y, s * p.position.x + c * p.position.y]
+            for p in poses
         ])
+
+        # Get first point of pattern
+        start = xy[0]
 
         # Calculate translation
         offset = origin - start
 
         for i, pose in enumerate(poses):
 
-            x = float(pose.position.x + offset[0])
-            y = float(pose.position.y + offset[1])
+            x = float(xy[i, 0] + offset[0])
+            y = float(xy[i, 1] + offset[1])
 
             q = pose.orientation
-            heading = np.degrees(2 * np.arctan2(q.z, q.w))
+            heading = np.degrees(2 * np.arctan2(q.z, q.w) + platform_yaw)
 
             th = heading - 90
             th = (th + 180) % 360 - 180
