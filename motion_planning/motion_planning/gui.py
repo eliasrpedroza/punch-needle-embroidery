@@ -434,8 +434,10 @@ class FabricView(tk.Canvas):
         self.sketch = []  # mouse sketch pts, m
         self.sketch_on = False  # True in Mouse sketch mode
         self._drawing = False
+        # BEGIN_CITATION [5b]
         self._fr = None  # frame cached during one redraw, so to_px skips the winfo_* calls
         self._bg_key = None  # (width, height, bound) the static layer was drawn for
+        # END_CITATION
         self.bind('<Configure>', lambda _e: self.redraw())
         self.bind('<Motion>', self._hover)
         self.bind('<Leave>', lambda _e: self.on_hover(None))
@@ -447,8 +449,10 @@ class FabricView(tk.Canvas):
 
     def _frame(self):
         """Return (scale px per m, x px of the origin, y px of the origin)."""
+        # BEGIN_CITATION [5b]
         if self._fr is not None:
             return self._fr
+        # END_CITATION
         x_min, x_max, y_min, y_max = self.bound
         half = max(x_max - x_min, y_max - y_min) / 2 + 0.012  # show a little table around
         size = max(min(self.winfo_width(), self.winfo_height()) - 20, 50)
@@ -480,6 +484,7 @@ class FabricView(tk.Canvas):
 
     # ---- drawing -----------------------------------------------------------------------
 
+    # BEGIN_CITATION [5b]
     def redraw(self):
         """
         Draw the view again.
@@ -581,6 +586,7 @@ class FabricView(tk.Canvas):
     def _sketch_color(self):
         bad = outside_by(np.array(self.sketch), self.bound, EDGE_MARGIN) > 0
         return COLORS['red' if bad else 'sketch']
+    # END_CITATION
 
     def _stitches(self, points, color, scale):
         """Draw a pattern as its thread line with a small dot at every needle hole."""
@@ -613,12 +619,14 @@ class FabricView(tk.Canvas):
         last = self.sketch[-1]
         if np.hypot(point[0] - last[0], point[1] - last[1]) >= SKETCH_STEP:
             self.sketch.append(point)
+            # BEGIN_CITATION [5b]
             line = self.find_withtag('sketch')
             if line:  # just move the existing line: a full redraw per mouse event lags
                 self.coords(line[0], *self.to_px(self.sketch))
                 self.itemconfigure(line[0], fill=self._sketch_color())
             else:
                 self.redraw()
+            # END_CITATION
 
     def _release(self, _event):
         if self._drawing:
@@ -733,19 +741,23 @@ class StitchPanel:
         :param size: image side in px, default 2 * (radius + 2) + 64
         :param padding: room kept clear inside the element, in px
         """
+        # BEGIN_CITATION [5b]
         # ttk fills the middle by tiling the image's center, so keep that center large: with
         # a 2 px center every repaint of a card or button drew hundreds of tiny tiles
         side = size or 2 * (radius + 2) + 64
+        # END_CITATION
         images = []
         for states, fill, border in looks:
             image = photo(self.root, rounded_rgb(side, side, radius, fill, border, outer))
             self._images.append(image)
             images.append((states, image))
+        # BEGIN_CITATION [5b]
         style.element_create(name, 'image', images[0][1],
                              *[(*states, image) for states, image in images[1:]],
                              border=radius + 2, padding=padding, sticky='nsew',
                              # min size as before: the large image is only for fast tiling
                              width=size or 2 * radius + 6, height=size or 2 * radius + 6)
+        # END_CITATION
 
     def _style(self, root):
         """Cream page, white cards, cream buttons, a soft purple one for the next step."""
@@ -880,6 +892,7 @@ class StitchPanel:
             style.configure(f'Step{name}.TLabel', foreground=text, padding=(12, 4),
                             font=(mono, 9))
 
+    # BEGIN_CITATION [5b]
     def _scroll_column(self, parent):
         """
         Make the left column: it scrolls when the window is too short for all of its cards.
@@ -932,6 +945,7 @@ class StitchPanel:
         # call when a card changes height; refit again once Tk has recomputed the sizes
         self.fit_left = lambda: (self.root.after_idle(fit), self.root.after(60, fit))
         return inner
+    # END_CITATION
 
     def _card(self, parent, title, family, expand=False):
         """Make a rounded card with a small title; return its body frame."""
@@ -1097,6 +1111,7 @@ class StitchPanel:
             return None
         return size / 1000, rot, cx / 1000, cy / 1000
 
+    # BEGIN_CITATION [5b]
     def _schedule_preview(self):
         """Update the preview shortly after the last edit, not on every keystroke."""
         if self._preview_job is not None:
@@ -1106,11 +1121,13 @@ class StitchPanel:
     def _run_preview(self):
         self._preview_job = None
         self.update_preview()
+    # END_CITATION
 
     def update_preview(self):
         """Recompute the shape preview and the note under the pattern controls."""
         mode = self.mode.get()
         self.shape_label.set(f'Shape: {self.shape.get().capitalize()}  ▾')
+        # BEGIN_CITATION [5b]
         if mode != self._packed_mode:
             for name, panel in self.mode_panels.items():
                 if name == mode:
@@ -1119,6 +1136,7 @@ class StitchPanel:
                     panel.pack_forget()
             self._packed_mode = mode
             self.fit_left()
+        # END_CITATION
         self.view.sketch_on = mode == 'mouse'
         self.view.preview = None
         note = ''
@@ -1327,12 +1345,14 @@ class StitchPanel:
         mode = self.mode.get()
         ready = {'shape': self.shape_values() is not None, 'drawing': True,
                  'mouse': len(self.view.sketch) >= 2}[mode]
+        # BEGIN_CITATION [5b]
         # restyling ~15 ttk widgets every poll is costly: skip when nothing changed
         key = (running, setup_up, select_up, stitch_up, self.busy, controllers_up, ready,
                self.calibrated, self.loaded, self.contact, self.stitched, self.status_bad)
         if key == self._refresh_key:
             return
         self._refresh_key = key
+        # END_CITATION
 
         def enable(widget, on):
             widget.state(['!disabled'] if on else ['disabled'])

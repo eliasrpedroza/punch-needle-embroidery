@@ -1,4 +1,5 @@
 <launch>
+<!-- BEGIN_CITATION [1b] -->
   <!-- Both RealSense D435i, their calibrated TFs (cam_calib_node), and optionally Foxglove.
        Camera2 re-calibration: ros2 service call /cam_calib_node/calibrate_scene std_srvs/srv/Trigger -->
   <arg name="use_wrist_cam" default="true" description="start the wrist D435i (/camera/camera/...)"/>
@@ -31,7 +32,7 @@
     </include>
   </group>
 
-  <!-- Camera -> robot TFs from config/calib/*.calib (this node was created by Claude) -->
+  <!-- Camera -> robot TFs from config/calib/*.calib -->
   <node pkg="motion_planning" exec="cam_calib_node" name="cam_calib_node">
     <param name="use_wrist_tf" value="$(var use_wrist_tf)"/>
     <param name="use_scene_tf" value="$(var use_scene_tf)"/>
@@ -42,4 +43,5 @@
       <arg name="port" value="$(var foxglove_port)"/>
     </include>
   </group>
+<!-- END_CITATION -->
 </launch>

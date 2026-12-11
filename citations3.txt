@@ -1,0 +1,44 @@
+Shengyang Wang (Simon)
+
+[1b] Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Used On: 12/09/2026.
+     Partial Transcript: ai_citations/cameras_launch_and_cam_calib.txt
+     a. Created motion_planning/cam_calib_node.py (reviewed and integrated by me):
+        publishes wrist (tool0 -> camera_link) and scene (base_link -> camera2_link)
+        transforms on /tf_static from easy_handeye2 .calib files, with ~/calibrate_scene
+        service re-fitting base_link -> camera2_link from AprilTags via Kabsch alignment.
+     b. Added config/calib/*.calib installation in setup.py and merged
+        camera_tf.launch.xml and realsense.launch.xml into launch/cameras.launch.xml.
+     - Files written by AI (reviewed by me):
+       motion_planning/motion_planning/cam_calib_node.py
+     - Files written by me with AI assistance:
+       motion_planning/launch/cameras.launch.xml
+       motion_planning/setup.py
+
+[2b] Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Used On: 12/08-12/09/2026.
+     Partial Transcript: ai_citations/platform_node_apriltag.txt
+     Partial Transcript: ai_citations/platform_node_stamp.txt
+     Assisted with motion_planning/platform_node.py: timer-based AprilTag platform pose
+     and TF broadcasting, image-stamp selection for pose.header.stamp, and
+     camera-to-platform inverse projection for /fabric_topdown.
+
+[3b] Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Used On: 12/09/2026.
+     Partial Transcript: ai_citations/cameras_launch_and_cam_calib.txt
+     Assisted with ws_ur/ robot workspace setup: ur.repos pinning upstream repos
+     (robotiq-ros, ur7e_robotiq, realsense-ros), local patches (wrist camera mount,
+     robot .5 calibration, realsense bool-range fix), setup.sh, and ws_ur/README.md.
+
+[4b] Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Used On: 12/09-12/10/2026.
+     Assisted with ~/calibrate_scene calibration updates in
+     config/calib/ur7e_scene_d435i.calib, stitch_node.py tweaks (stitch_origin z offset
+     -0.02, probe depth stitch_depth / 2, >=2 valid probes check), and package.xml
+     python3-tomlkit dependency.
+
+[5b] Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Used On: 12/10/2026.
+     Edited with AI Transcript: ai_citations/stitch_gui_pattern_fixes.txt
+     AI-assisted fixes (commit df0f743):
+     - motion_planning/stitch_node.py: MutuallyExclusiveCallbackGroup for settle() timer.
+     - motion_planning/pattern.py: fixed undefined `shape` -> `name` in make_shape() and
+       formatted user-provided northwestern_n().
+     - motion_planning/gui.py: two-layer FabricView redraw, incremental sketch drag,
+       debounced preview, _rounded() center enlargement + size constraint, click-only
+       Shape menu, and _scroll_column() scrollable left column.

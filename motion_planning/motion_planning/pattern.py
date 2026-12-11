@@ -403,8 +403,10 @@ def make_shape(name, size):
         y = y - (y.max() + y.min()) / 2
         return (size / 32) * np.column_stack((x, y)), True
 
+    # BEGIN_CITATION [5b]
     if name == 'northwestern_n':
         return northwestern_n(size), False
+    # END_CITATION
 
     raise ValueError(f'Unknown shape {name!r}, choose from {", ".join(SHAPE_NAMES)}')
 
