@@ -302,6 +302,63 @@ def strokes_from_points(points, spacing, max_gap, simplify_tolerance,
 SHAPE_NAMES = ('line', 'circle', 'square', 'star', 'heart', 'northwestern_n')
 
 
+def northwestern_n(size, infill=0.0015):
+    """
+    Generate a continuous filled Northwestern N pattern.
+
+    :param size: total height of N in meters
+    :param infill: maximum spacing between infill rows in meters
+    :return: array of ordered XY points
+    """
+    if size <= 0 or infill <= 0:
+        raise ValueError('size and infill must be positive')
+
+    # Scale reference logo coordinates to meters
+    scale = size / 486.0
+    step = infill / scale
+
+    def samples(knots):
+        """Generate evenly spaced rows, preserving corners."""
+        result = []
+        for a, b in zip(knots[:-1], knots[1:]):
+            n = max(1, int(np.ceil(abs(b - a) / step)))
+            result.extend(np.linspace(a, b, n, endpoint=False))
+        return [*result, knots[-1]]
+
+    # LEFT SIDE ------------------------------------------
+    left = []
+    for i, y in enumerate(samples([499, 434, 313, 13])):
+        x = np.interp(y, [13, 313, 434, 499], [140, 140, 212, 212])
+        row = [(103, y), (x, y)]
+        left.extend(row if i % 2 == 0 else row[::-1])
+    # Connect to diagonal
+    left.append((140, 13))
+
+    # DIAGONAL -------------------------------------------
+    diagonal = []
+    for i, x in enumerate(samples([140, 178, 334, 372])):
+        top = np.interp(x, [140, 178, 372], [13, 13, 342])
+        bottom = np.interp(x, [140, 334, 372], [170, 499, 499])
+        row = [(x, top), (x, bottom)]
+        diagonal.extend(row if i % 2 == 0 else row[::-1])
+    # Connect to right side
+    diagonal.append((372, 499))
+
+    # RIGHT SIDE -----------------------------------------
+    # Rotate the left side 180 degrees and reverse it
+    right = 512.0 - np.asarray(left[::-1])
+
+    # Combine all three sections
+    points = np.vstack((left, diagonal, right))
+
+    # Remove consecutive duplicate points
+    keep = np.r_[True, np.any(np.diff(points, axis=0) != 0, axis=1)]
+    points = points[keep]
+
+    # Center at (0, 0), convert to meters, flip Y
+    return (points - [256, 256]) * [scale, -scale]
+
+
 def make_shape(name, size):
     """
     Return a generated shape as stroke centered on the origin.
@@ -346,7 +403,7 @@ def make_shape(name, size):
         y = y - (y.max() + y.min()) / 2
         return (size / 32) * np.column_stack((x, y)), True
 
-    if shape == 'northwestern_n':
+    if name == 'northwestern_n':
         return northwestern_n(size), False
 
     raise ValueError(f'Unknown shape {name!r}, choose from {", ".join(SHAPE_NAMES)}')
