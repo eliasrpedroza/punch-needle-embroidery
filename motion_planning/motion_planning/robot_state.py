@@ -40,7 +40,7 @@ class RobotState:
         self.group_name = group_name
         self.base_frame = base_frame
         self.ee_link = ee_link
-        self._joint_state = None
+        self._joint_state: JointState | None = None
 
         # Subscribers ----------------------------------------------------------
         self._joint_states_sub = self.node.create_subscription(
@@ -90,7 +90,7 @@ class RobotState:
 
         except TransformException as e:
             self.node.get_logger().warning(f'TF lookup failed: {e}')
-            ee_pose = None
+            return None
 
         return ee_pose
 
@@ -120,7 +120,7 @@ class RobotState:
 
         response = await self._ik_client.call_async(ik_request)
 
-        if response.error_code.val != MoveItErrorCodes.SUCCESS:
+        if response is None or response.error_code.val != MoveItErrorCodes.SUCCESS:
             return None
 
         return response.solution
@@ -144,7 +144,7 @@ class RobotState:
 
         response = await self._fk_client.call_async(fk_request)
 
-        if response.error_code.val != MoveItErrorCodes.SUCCESS:
+        if response is None or response.error_code.val != MoveItErrorCodes.SUCCESS:
             return None
 
         return response.pose_stamped[0].pose

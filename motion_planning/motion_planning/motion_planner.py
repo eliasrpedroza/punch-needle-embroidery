@@ -31,6 +31,10 @@ from std_srvs.srv import Trigger
 from ur_msgs.action import FollowJointTrajectoryUntil
 
 
+class MotionStopped(RuntimeError):
+    """Raised when motion is requested after a stop has been latched."""
+
+
 class MotionPlanner:
     """Wrap /move_action, /compute_cartesian_path and /execute_trajectory."""
 
@@ -98,7 +102,7 @@ class MotionPlanner:
         self.group_name = group_name
         self.base_frame = base_frame
         self.ee_link = ee_link
-        self.named_states_dict = None
+        self.named_states_dict: dict[str, dict[str, dict[str, float]]] | None = None
         self.tool_offsets = {'gripper': [0.0, 0.0, 0.0]}  # Citation [2c]
 
     # Begin Citation [7c]
@@ -128,7 +132,7 @@ class MotionPlanner:
     def check_stop(self):
         """Prevent further motion after stop is requested."""
         if self.stop_requested:
-            raise RuntimeError('Motion stopped by user')
+            raise MotionStopped('Motion stopped by user')
 
     async def run_action(self, client, goal):
         """Run an action while allowing cancellation."""
@@ -409,6 +413,8 @@ class MotionPlanner:
 
         request = GetParameters.Request(names=['robot_description_semantic'])
         response = await self._param_client.call_async(request)
+        if response is None:
+            raise RuntimeError('/move_group/get_parameters returned no response')
 
         value = response.values[0]
         if value.type != ParameterType.PARAMETER_STRING:
@@ -425,17 +431,21 @@ class MotionPlanner:
             for group_state in root.findall('group_state'):
                 group_name = group_state.get('group')
                 state_name = group_state.get('name')
+                if group_name is None or state_name is None:
+                    continue
 
                 if group_name not in named_states_dict:
                     named_states_dict[group_name] = {}
 
                 # create joint positions
-                joint_positions = {}
+                joint_positions: dict[str, float] = {}
 
                 for joint in group_state.findall('joint'):
                     joint_name = joint.get('name')
-                    joint_value = float(joint.get('value'))
-                    joint_positions[joint_name] = joint_value
+                    joint_value = joint.get('value')
+                    if joint_name is None or joint_value is None:
+                        continue
+                    joint_positions[joint_name] = float(joint_value)
 
                 named_states_dict[group_name][state_name] = joint_positions
 
@@ -566,6 +576,8 @@ class MotionPlanner:
         # Call service with fully built request
         response = await self._cartesian_client.call_async(request)
         self.check_stop()
+        if response is None:
+            raise RuntimeError('/compute_cartesian_path returned no response')
 
         # Check result validity
         if response.error_code.val != MoveItErrorCodes.SUCCESS:

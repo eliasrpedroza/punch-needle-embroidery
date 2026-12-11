@@ -75,7 +75,9 @@ def select(helper: Node, executor: SingleThreadedExecutor, **values: Any) -> Set
     future = client.call_async(request)
     executor.spin_until_future_complete(future, timeout_sec=5.0)
     assert future.done()
-    return future.result().result
+    response = future.result()
+    assert response is not None
+    return response.result
 
 
 def give_bound(
