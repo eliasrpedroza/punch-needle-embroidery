@@ -433,6 +433,7 @@ def place(stroke, center=(0.0, 0.0), rotation_deg=0.0):
     # Points are rows, so multiply by the transposed rot matrix
     return stroke @ rotation.T + np.asarray(center, dtype=float)
 
+
 # BEGIN CITATION [2f]
 def contour_from_image(image, size, max_side_px=1000):
     """

@@ -371,7 +371,6 @@ def test_contour_from_image_y_points_up():
     assert abs(tip[0]) < 0.002
 
 
-
 def test_contour_from_image_keeps_biggest_shape():
     """Of a big and a small blob, the outline is the big one's."""
     picture = white_picture()
