@@ -12,7 +12,7 @@ PUBLISHERS:
         For a closed shape the last pose repeats the first, to close the loop.
     pattern_marker (visualization_msgs/Marker): the pattern as a line, to see on RViz
 
-PARAMETERS:
+PARAMS:
     shape (string): one of pattern.SHAPE_NAMES
     size (double): shape size in meters (see pattern.make_shape)
     center (double[2]): where the shape's center goes, in meters in frame_id
