@@ -46,9 +46,9 @@ from tkinter import ttk
 
 from controller_manager_msgs.srv import ListControllers
 from controller_manager_msgs.srv import SwitchController
+import cv2
 from geometry_msgs.msg import PolygonStamped
 from geometry_msgs.msg import PoseArray
-import cv2
 from motion_planning.pattern import (
     as_stroke, contour_from_image, make_shape, place, resample, SHAPE_NAMES, simplify
 )

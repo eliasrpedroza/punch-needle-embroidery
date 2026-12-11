@@ -4,6 +4,9 @@
     a. Helped with writing test for pattern.py in test_pattern.py.
     b. Assisted with corner indices and resampling functions in pattern.py.
     c. Assisted with greddy-nearest neighbor in order_points
+    d. Created test/test_pattern_node.py (reviewed and integrated by me)
+    e. GUI integration in pattern_node.py
+    f. Assisted with image mode in contour_from_image function in pattern.py
 
 [3] Weisstein, Eric W. "Heart Curve." From MathWorld--A Wolfram Resource.
     https://mathworld.wolfram.com/HeartCurve.html

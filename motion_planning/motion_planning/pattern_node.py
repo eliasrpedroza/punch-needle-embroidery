@@ -215,7 +215,7 @@ class PatternNode(Node):
         """
         if self.bound is None:
             self.get_logger().warning('No fabric_bound yet: pattern not checked against '
-                                   'the fabric edge', once=True)
+                                      'the fabric edge', once=True)
             return
         margin = self.get_parameter('edge_margin').value
         x_min, x_max, y_min, y_max = self.bound
@@ -300,7 +300,7 @@ class PatternNode(Node):
             return False, str(error)
         return True, ''
 
-# BEGIN CITATION [4]
+# BEGIN CITATION [2e]
     async def select_pattern_cb(self, request, response):
         """
         Set the pattern from the GUI's values and republish it.
@@ -366,7 +366,7 @@ class PatternNode(Node):
             result.reason = self.last_error
         response.result = result
         return response
-# END CITATION [4]
+# END CITATION
 
 
 def main(args=None):
