@@ -1,0 +1,15 @@
+# Group 4 robot workspace (~/ws/ur/src). Every repo is pinned to an exact commit.
+# Local changes are applied on top by setup.sh from patches/.
+repositories:
+  robotiq-ros:
+    type: git
+    url: https://github.com/robotiq/robotiq-ros.git
+    version: 2aa9724d6f74a24595ae1eadd9eae0176d447966   # tag v1.4.1
+  ur7e_robotiq:
+    type: git
+    url: https://github.com/raphaelcherney/ur7e_robotiq.git
+    version: 60dd27f0ea9b9d91ac51843671f854101681ceb9   # main, + patches/ur7e_robotiq.patch
+  realsense-ros:
+    type: git
+    url: https://github.com/realsenseai/realsense-ros.git
+    version: 960306819f45006ca3f903aa046bed32c509679a   # tag 4.59.2, + patches/realsense-ros_bool-range.patch
