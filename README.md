@@ -150,7 +150,11 @@ flowchart TD
    plunge, lift, and wrist-unwinding checks.
 
 ## Demo Video
-<!-- TODO: Embed GitHub-playable demonstration video (real UR7e + RViz/GUI). -->
+### Video #1
+https://github.com/user-attachments/assets/79a8d280-a0fd-4b86-be24-d2e990b18472
+
+### Video #2
+https://github.com/user-attachments/assets/65397291-21bd-4605-90c3-87f7aa6fb1d0
 
 ## Git
 Follow the [Simple Git Workflow](https://nu-msr.github.io/hackathon/git_intro.html#simple-git-workflow).
