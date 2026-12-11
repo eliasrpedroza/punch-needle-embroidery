@@ -2,11 +2,20 @@
 """Unit tests for the pattern library, motion_planning/pattern.py."""
 
 import cv2
-from motion_planning.pattern import (
-    as_stroke, contour_from_image, corner_indices, is_closed, make_shape, order_points, place,
-    resample, SHAPE_NAMES, simplify, split_at_gaps, stroke_length,
-    strokes_from_points, travel_directions
-)
+from motion_planning.pattern import as_stroke
+from motion_planning.pattern import contour_from_image
+from motion_planning.pattern import corner_indices
+from motion_planning.pattern import is_closed
+from motion_planning.pattern import make_shape
+from motion_planning.pattern import order_points
+from motion_planning.pattern import place
+from motion_planning.pattern import resample
+from motion_planning.pattern import SHAPE_NAMES
+from motion_planning.pattern import simplify
+from motion_planning.pattern import split_at_gaps
+from motion_planning.pattern import stroke_length
+from motion_planning.pattern import strokes_from_points
+from motion_planning.pattern import travel_directions
 import numpy as np
 import pytest
 
@@ -71,11 +80,9 @@ def test_corner_indices_right_angle():
 def test_corner_indices_gentle_bend():
     """A 10 deg bend is below the 30 deg default, so it is not a corner."""
     bend = np.radians(10.0)
-    stroke = as_stroke([
-        (0.0, 0.0),
-        (0.02, 0.0),
-        (0.02 + 0.02 * np.cos(bend), 0.02 * np.sin(bend))
-    ])
+    stroke = as_stroke(
+        [(0.0, 0.0), (0.02, 0.0), (0.02 + 0.02 * np.cos(bend), 0.02 * np.sin(bend))]
+    )
     assert len(corner_indices(stroke)) == 0
 
 
@@ -308,8 +315,9 @@ def test_simplify_keeps_real_corner():
 
 def test_strokes_from_points_shuffled_pixel_line():
     """Shuffled pixels of a sloped line give one open, smooth, evenly stitched stroke."""
-    strokes = strokes_from_points(shuffled(pixel_line()), spacing=0.005,
-                                  max_gap=0.002, simplify_tolerance=0.0005)
+    strokes = strokes_from_points(
+        shuffled(pixel_line()), spacing=0.005, max_gap=0.002, simplify_tolerance=0.0005
+    )
     assert len(strokes) == 1
     points, closed = strokes[0]
     assert not closed
@@ -321,8 +329,9 @@ def test_strokes_from_points_circle_is_closed():
     """Shuffled points around a circle give one loop."""
     angles = np.linspace(0.0, 2 * np.pi, 200, endpoint=False)
     circle = 0.02 * np.column_stack((np.cos(angles), np.sin(angles)))
-    strokes = strokes_from_points(shuffled(circle), spacing=0.005,
-                                  max_gap=0.002, simplify_tolerance=0.0002)
+    strokes = strokes_from_points(
+        shuffled(circle), spacing=0.005, max_gap=0.002, simplify_tolerance=0.0002
+    )
     assert len(strokes) == 1
     assert strokes[0][1]
 
@@ -330,8 +339,9 @@ def test_strokes_from_points_circle_is_closed():
 def test_strokes_from_points_drops_stray_point():
     """A lone speck far from the line is not stitched."""
     points = np.vstack((pixel_line(), [(0.1, 0.1)]))
-    strokes = strokes_from_points(shuffled(points), spacing=0.005,
-                                  max_gap=0.002, simplify_tolerance=0.0005)
+    strokes = strokes_from_points(
+        shuffled(points), spacing=0.005, max_gap=0.002, simplify_tolerance=0.0005
+    )
     assert len(strokes) == 1
 
 
@@ -339,8 +349,9 @@ def test_strokes_from_points_ordered_with_gap():
     """Ordered points with a 10 mm jump become two strokes."""
     line = np.column_stack((np.linspace(0.0, 0.02, 41), np.zeros(41)))
     points = np.vstack((line, line + (0.03, 0.0)))
-    strokes = strokes_from_points(points, spacing=0.005, max_gap=0.002,
-                                  simplify_tolerance=0.0005, ordered=True)
+    strokes = strokes_from_points(
+        points, spacing=0.005, max_gap=0.002, simplify_tolerance=0.0005, ordered=True
+    )
     assert len(strokes) == 2
 
 

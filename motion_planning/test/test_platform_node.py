@@ -50,12 +50,14 @@ def _draw_apriltag(
 
     # Outer border spans [-0.5 - 20/100, +0.5 + 20/100] * tag_size = +-0.7 * tag_size
     half_outer = 0.7 * tag_size
-    pts_base = np.array([
-        [center_base[0] - half_outer, center_base[1] + half_outer, center_base[2]],
-        [center_base[0] + half_outer, center_base[1] + half_outer, center_base[2]],
-        [center_base[0] + half_outer, center_base[1] - half_outer, center_base[2]],
-        [center_base[0] - half_outer, center_base[1] - half_outer, center_base[2]],
-    ])
+    pts_base = np.array(
+        [
+            [center_base[0] - half_outer, center_base[1] + half_outer, center_base[2]],
+            [center_base[0] + half_outer, center_base[1] + half_outer, center_base[2]],
+            [center_base[0] + half_outer, center_base[1] - half_outer, center_base[2]],
+            [center_base[0] - half_outer, center_base[1] - half_outer, center_base[2]],
+        ]
+    )
     pts_cam = (T_cam_base[:3, :3] @ pts_base.T).T + T_cam_base[:3, 3]
     uv = (K @ pts_cam.T).T
     dst = (uv[:, :2] / uv[:, 2:3]).astype(np.float32)
@@ -113,12 +115,14 @@ def test_bound_msg_matches_fabric_side(ros_nodes) -> None:
     node, _, _ = ros_nodes
     assert node.bound_msg.header.frame_id == 'platform'
     pts = [(p.x, p.y, p.z) for p in node.bound_msg.polygon.points]
-    assert pts == pytest.approx([
-        (-0.08, -0.08, 0.0),
-        (0.08, -0.08, 0.0),
-        (0.08, 0.08, 0.0),
-        (-0.08, 0.08, 0.0),
-    ])
+    assert pts == pytest.approx(
+        [
+            (-0.08, -0.08, 0.0),
+            (0.08, -0.08, 0.0),
+            (0.08, 0.08, 0.0),
+            (-0.08, 0.08, 0.0),
+        ]
+    )
 
 
 def test_timer_skips_missing_or_duplicate_frames(ros_nodes) -> None:
@@ -274,4 +278,6 @@ def test_detects_tags_and_publishes_pose_bound_and_topdown(ros_nodes) -> None:
     # Green spot at platform center lands at topdown image center (80, 80)
     assert top[80, 80, 1] > 200
     assert top[80, 80, 0] < 50
+
+
 # END_CITATION

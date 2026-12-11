@@ -50,14 +50,19 @@ from controller_manager_msgs.srv import SwitchController
 import cv2
 from geometry_msgs.msg import PolygonStamped
 from geometry_msgs.msg import PoseArray
-from motion_planning.pattern import (
-    as_stroke, contour_from_image, make_shape, place, resample, SHAPE_NAMES, simplify
-)
+from motion_planning.pattern import as_stroke
+from motion_planning.pattern import contour_from_image
+from motion_planning.pattern import make_shape
+from motion_planning.pattern import place
+from motion_planning.pattern import resample
+from motion_planning.pattern import SHAPE_NAMES
+from motion_planning.pattern import simplify
 import numpy as np
 from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
 from rclpy.parameter import Parameter
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy
+from rclpy.qos import QoSProfile
 from std_srvs.srv import Empty
 
 LAUNCH_CMD = ['ros2', 'launch', 'motion_planning', 'stitch.launch.xml']
@@ -76,50 +81,59 @@ SKETCH_STEP = 0.0005  # m, smallest mouse move that adds a sketch point
 # Cream page, borderless white cards, soft purple for the action to take next, and accents
 # that are easy to tell apart on the fabric preview
 COLORS = {
-    'bg': '#f3f2ee',        # cream page
-    'panel': '#ffffff',     # cards
-    'cream': '#f3f2ee',     # buttons and fields on the white cards
+    'bg': '#f3f2ee',  # cream page
+    'panel': '#ffffff',  # cards
+    'cream': '#f3f2ee',  # buttons and fields on the white cards
     'hover': '#eae8e2',
     'pressed': '#e0ddd6',
-    'track': '#efede8',     # behind the mode toggle
+    'track': '#efede8',  # behind the mode toggle
     'line': '#e4e1da',
     'line_dark': '#cbc6bd',  # checkbox and fabric outlines
-    'off': '#f7f6f3',       # disabled buttons
+    'off': '#f7f6f3',  # disabled buttons
     'off_text': '#bbb6ad',  # disabled text
-    'log': '#f8f7f4',       # launch output background
-    'ink': '#1a1a1a',       # text
-    'purple': '#7a5bd8',    # checked boxes
+    'log': '#f8f7f4',  # launch output background
+    'ink': '#1a1a1a',  # text
+    'purple': '#7a5bd8',  # checked boxes
     'purple_dark': '#5a3cc0',  # text on the soft purple
     'purple_soft': '#ece7fb',  # the next step: its chip, its button, the chosen mode
     'purple_hover': '#e1d9f8',
     'purple_pressed': '#d6ccf4',
-    'muted': '#85817a',     # secondary text
-    'blue': '#5b6ef0',      # loaded pattern, focused field
-    'pink': '#e5679f',      # stitched history
-    'orange': '#f08447',    # shape preview
-    'green': '#2fae6f',     # start of the loaded pattern, done steps
+    'muted': '#85817a',  # secondary text
+    'blue': '#5b6ef0',  # loaded pattern, focused field
+    'pink': '#e5679f',  # stitched history
+    'orange': '#f08447',  # shape preview
+    'green': '#2fae6f',  # start of the loaded pattern, done steps
     'green_dark': '#1f8752',
     'green_soft': '#e0f3e8',
-    'red': '#e0453a',       # off fabric, errors
+    'red': '#e0453a',  # off fabric, errors
     'red_dark': '#b3302a',
     'red_soft': '#fde8e5',  # Stop
     'red_hover': '#fbd7d2',
-    'table': '#f3f2ee',     # around the fabric
+    'table': '#f3f2ee',  # around the fabric
     'fabric': '#ffffff',
     'weave': '#f6f5f1',
     'grid': '#ebe8e2',
     'axis': '#a29d94',
-    'margin': '#aaa59c',    # dotted, neutral, so it never looks like a pattern
+    'margin': '#aaa59c',  # dotted, neutral, so it never looks like a pattern
     'sketch': '#1a1a1a',
 }
 # Lato first (sudo apt install fonts-lato); the others are rounded fallbacks Ubuntu may have
 UI_FONTS = ('Lato', 'Nunito', 'Ubuntu Sans', 'Ubuntu', 'Cantarell', 'Noto Sans', 'DejaVu Sans')
 # small labels, steps and logs (sudo apt install fonts-ibm-plex)
-MONO_FONTS = ('IBM Plex Mono', 'JetBrains Mono', 'Ubuntu Sans Mono', 'Ubuntu Mono',
-              'DejaVu Sans Mono')
+MONO_FONTS = (
+    'IBM Plex Mono',
+    'JetBrains Mono',
+    'Ubuntu Sans Mono',
+    'Ubuntu Mono',
+    'DejaVu Sans Mono',
+)
 STEPS = ('Launch', 'Contact sensing', 'Calibrate height', 'Load pattern', 'Stitch')
-MODES = (('shape', 'Shape'), ('drawing', 'Traced drawing'), ('mouse', 'Mouse sketch'),
-         ('image', 'Image'))
+MODES = (
+    ('shape', 'Shape'),
+    ('drawing', 'Traced drawing'),
+    ('mouse', 'Mouse sketch'),
+    ('image', 'Image'),
+)
 IMAGE_SIMPLIFY = 0.0003  # m, pixel staircases this small are dropped before sending an outline
 NODE_SIMPLIFY = 0.001  # m, pattern_node's simplify_tolerance, only for the preview
 
@@ -155,7 +169,7 @@ def outside_by(points, bound, margin):
 
 def hex_rgb(color):
     """Return a '#rrggbb' color as a float array [r, g, b]."""
-    return np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)], dtype=float)
+    return np.array([int(color[i:j], 16) for i, j in ((1, 3), (3, 5), (5, 7))], dtype=float)
 
 
 def rounded_rgb(width, height, radius, fill, border, outer, check=None):
@@ -175,8 +189,9 @@ def rounded_rgb(width, height, radius, fill, border, outer, check=None):
     qx = np.abs(xs - width / 2) - (width / 2 - radius)
     qy = np.abs(ys - height / 2) - (height / 2 - radius)
     # signed distance to the rounded edge, negative inside
-    dist = (np.hypot(np.maximum(qx, 0), np.maximum(qy, 0))
-            + np.minimum(np.maximum(qx, qy), 0) - radius)
+    dist = (
+        np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - radius
+    )
     shape = np.clip(0.5 - dist, 0, 1)[..., None]
     inside = np.clip(-0.5 - dist, 0, 1)[..., None]
     rgb = hex_rgb(outer) * (1 - shape) + hex_rgb(border) * shape
@@ -204,8 +219,9 @@ def photo(root, rgb):
     height, width = rgb.shape[:2]
     image = tk.PhotoImage(master=root, width=width, height=height)
     rows = np.rint(np.clip(rgb, 0, 255)).astype(int)
-    image.put(' '.join('{' + ' '.join('#%02x%02x%02x' % tuple(px) for px in row) + '}'
-                       for row in rows))
+    image.put(
+        ' '.join('{' + ' '.join('#%02x%02x%02x' % tuple(px) for px in row) + '}' for row in rows)
+    )
     return image
 
 
@@ -235,8 +251,10 @@ class LaunchProcess:
         if self.running():
             return
         env = dict(os.environ, PYTHONUNBUFFERED='1', RCUTILS_COLORIZED_OUTPUT='0')
-        cmd = LAUNCH_CMD + [f'demo:={"true" if demo else "false"}',
-                            f'foxglove:={"true" if foxglove else "false"}']
+        cmd = LAUNCH_CMD + [
+            f'demo:={"true" if demo else "false"}',
+            f'foxglove:={"true" if foxglove else "false"}',
+        ]
         self.lines.put('$ ' + ' '.join(cmd))
         # Own session -> own process group, so stop() reaches every node launch started
         self.proc = subprocess.Popen(
@@ -270,8 +288,7 @@ class LaunchProcess:
         if self.proc is None:
             return
         pgid = self.proc.pid  # the leader of a new session has pgid == pid
-        for sig, wait in ((signal.SIGINT, timeout), (signal.SIGTERM, 5.0),
-                          (signal.SIGKILL, 2.0)):
+        for sig, wait in ((signal.SIGINT, timeout), (signal.SIGTERM, 5.0), (signal.SIGKILL, 2.0)):
             try:
                 os.killpg(pgid, sig)
             except ProcessLookupError:
@@ -299,9 +316,11 @@ class RosClient:
         self.stitch = self.node.create_client(Empty, 'stitch_pattern')
         self.select = self.node.create_client(SetParametersAtomically, 'select_pattern')
         self.list_ctrl = self.node.create_client(
-            ListControllers, '/controller_manager/list_controllers')
+            ListControllers, '/controller_manager/list_controllers'
+        )
         self.switch_ctrl = self.node.create_client(
-            SwitchController, '/controller_manager/switch_controller')
+            SwitchController, '/controller_manager/switch_controller'
+        )
 
         self.pattern = None  # (N, 2) pts of the last published pattern, m, platform frame
         self.bound = None  # (x_min, x_max, y_min, y_max) of the fabric, m
@@ -342,13 +361,18 @@ class RosClient:
         :param name: controller name
         :param done: called as done(ok, message) when finished
         """
+
         def switched(future):
             if future.exception() is not None:
                 done(False, str(future.exception()))
                 return
             response = future.result()
-            done(response.ok, f'{name} active' if response.ok
-                 else f'could not activate {name}: {response.message or "switch refused"}')
+            done(
+                response.ok,
+                f'{name} active'
+                if response.ok
+                else f'could not activate {name}: {response.message or "switch refused"}',
+            )
 
         def listed(future):
             if future.exception() is not None:
@@ -356,8 +380,11 @@ class RosClient:
                 return
             states = {c.name: c.state for c in future.result().controller}
             if name not in states:
-                done(False, f'{name} is not loaded in the controller manager '
-                            '(is start_robot.launch.py running?)')
+                done(
+                    False,
+                    f'{name} is not loaded in the controller manager '
+                    '(is start_robot.launch.py running?)',
+                )
                 return
             if states[name] == 'active':
                 done(True, f'{name} already active')
@@ -388,8 +415,9 @@ class RosClient:
         :param done: called as done(ok, message) when the call finishes
         """
         request = SetParametersAtomically.Request()
-        request.parameters = [Parameter(name, value=value).to_parameter_msg()
-                              for name, value in params.items()]
+        request.parameters = [
+            Parameter(name, value=value).to_parameter_msg() for name, value in params.items()
+        ]
 
         def finished(future):
             if future.exception() is not None:
@@ -425,18 +453,27 @@ class FabricView(tk.Canvas):
         :param on_hover: called with (x_mm, y_mm), or None when the pointer leaves
         :param family: font family for the labels
         """
-        super().__init__(parent, bg=COLORS['table'], highlightthickness=0,
-                         width=520, height=520)
+        super().__init__(parent, bg=COLORS['table'], highlightthickness=0, width=520, height=520)
         self.on_sketch, self.on_hover = on_sketch, on_hover
         self.family = family
         # four corner pieces that round off the table against the white card
         r = self.CORNER
         disc = rounded_rgb(2 * r, 2 * r, r, COLORS['table'], COLORS['table'], COLORS['panel'])
-        self.corners = [photo(self, disc[ys, xs]) for ys, xs in
-                        ((slice(0, r), slice(0, r)), (slice(0, r), slice(r, None)),
-                         (slice(r, None), slice(0, r)), (slice(r, None), slice(r, None)))]
-        self.bound = (-DEFAULT_FABRIC_SIDE / 2, DEFAULT_FABRIC_SIDE / 2,
-                      -DEFAULT_FABRIC_SIDE / 2, DEFAULT_FABRIC_SIDE / 2)
+        self.corners = [
+            photo(self, disc[ys, xs])
+            for ys, xs in (
+                (slice(0, r), slice(0, r)),
+                (slice(0, r), slice(r, None)),
+                (slice(r, None), slice(0, r)),
+                (slice(r, None), slice(r, None)),
+            )
+        ]
+        self.bound = (
+            -DEFAULT_FABRIC_SIDE / 2,
+            DEFAULT_FABRIC_SIDE / 2,
+            -DEFAULT_FABRIC_SIDE / 2,
+            DEFAULT_FABRIC_SIDE / 2,
+        )
         self.history = []  # stitched patterns, each (N, 2) m
         self.loaded = None  # pattern on /pattern, (N, 2) m
         self.preview = None  # shape being set up, (N, 2) m
@@ -527,8 +564,9 @@ class FabricView(tk.Canvas):
 
         # fabric with a light weave every 2 mm
         fx0, fy0, fx1, fy1 = self.to_px([(x_min, y_max), (x_max, y_min)])
-        self.create_rectangle(fx0, fy0, fx1, fy1, fill=COLORS['fabric'],
-                              outline=COLORS['line_dark'], width=1)
+        self.create_rectangle(
+            fx0, fy0, fx1, fy1, fill=COLORS['fabric'], outline=COLORS['line_dark'], width=1
+        )
         for k in np.arange(x_min, x_max, 0.002):
             self.create_line(*self.to_px([(k, y_min), (k, y_max)]), fill=COLORS['weave'])
         for k in np.arange(y_min, y_max, 0.002):
@@ -541,29 +579,61 @@ class FabricView(tk.Canvas):
                 self.create_line(*self.to_px([(m, y_min), (m, y_max)]), fill=COLORS['grid'])
                 if mm % 20 == 0:
                     x, y = self.to_px([(m, y_min)])
-                    self.create_text(x, y + 9, text=str(mm), fill=COLORS['muted'],
-                                     font=(self.family, 8))
+                    self.create_text(
+                        x, y + 9, text=str(mm), fill=COLORS['muted'], font=(self.family, 8)
+                    )
             if y_min <= m <= y_max:
                 self.create_line(*self.to_px([(x_min, m), (x_max, m)]), fill=COLORS['grid'])
                 if mm % 20 == 0:
                     x, y = self.to_px([(x_min, m)])
-                    self.create_text(x - 6, y, text=str(mm), anchor='e', fill=COLORS['muted'],
-                                     font=(self.family, 8))
-        self.create_line(*self.to_px([(x_min, 0), (x_max, 0)]), fill=COLORS['axis'], width=1,
-                         arrow='last', arrowshape=(7, 8, 3))
-        self.create_line(*self.to_px([(0, y_min), (0, y_max)]), fill=COLORS['axis'], width=1,
-                         arrow='last', arrowshape=(7, 8, 3))
+                    self.create_text(
+                        x - 6,
+                        y,
+                        text=str(mm),
+                        anchor='e',
+                        fill=COLORS['muted'],
+                        font=(self.family, 8),
+                    )
+        self.create_line(
+            *self.to_px([(x_min, 0), (x_max, 0)]),
+            fill=COLORS['axis'],
+            width=1,
+            arrow='last',
+            arrowshape=(7, 8, 3),
+        )
+        self.create_line(
+            *self.to_px([(0, y_min), (0, y_max)]),
+            fill=COLORS['axis'],
+            width=1,
+            arrow='last',
+            arrowshape=(7, 8, 3),
+        )
         x, y = self.to_px([(x_max, 0)])
-        self.create_text(x - 4, y - 9, text='x mm', anchor='e', fill=COLORS['axis'],
-                         font=(self.family, 8, 'bold'))
+        self.create_text(
+            x - 4,
+            y - 9,
+            text='x mm',
+            anchor='e',
+            fill=COLORS['axis'],
+            font=(self.family, 8, 'bold'),
+        )
         x, y = self.to_px([(0, y_max)])
-        self.create_text(x + 6, y + 6, text='y mm', anchor='nw', fill=COLORS['axis'],
-                         font=(self.family, 8, 'bold'))
+        self.create_text(
+            x + 6,
+            y + 6,
+            text='y mm',
+            anchor='nw',
+            fill=COLORS['axis'],
+            font=(self.family, 8, 'bold'),
+        )
 
         # the area every stitch must stay inside
         m = EDGE_MARGIN
-        self.create_rectangle(*self.to_px([(x_min + m, y_max - m), (x_max - m, y_min + m)]),
-                              outline=COLORS['margin'], dash=(2, 4))
+        self.create_rectangle(
+            *self.to_px([(x_min + m, y_max - m), (x_max - m, y_min + m)]),
+            outline=COLORS['margin'],
+            dash=(2, 4),
+        )
         w, h, r = self.winfo_width(), self.winfo_height(), self.CORNER
         for image, (x, y) in zip(self.corners, ((0, 0), (w - r, 0), (0, h - r), (w - r, h - r))):
             self.create_image(x, y, image=image, anchor='nw', tags='corner')
@@ -576,25 +646,49 @@ class FabricView(tk.Canvas):
         if self.loaded is not None and len(self.loaded) >= 2:
             self._stitches(self.loaded, COLORS['blue'], scale)
             x, y = self.to_px(self.loaded[:1])
-            self.create_oval(x - 6, y - 6, x + 6, y + 6, outline=COLORS['green'], width=2,
-                             tags='dyn')
-            self.create_text(x + 9, y - 7, text='start', anchor='sw', fill=COLORS['green'],
-                             font=(self.family, 8, 'bold'), tags='dyn')
+            self.create_oval(
+                x - 6, y - 6, x + 6, y + 6, outline=COLORS['green'], width=2, tags='dyn'
+            )
+            self.create_text(
+                x + 9,
+                y - 7,
+                text='start',
+                anchor='sw',
+                fill=COLORS['green'],
+                font=(self.family, 8, 'bold'),
+                tags='dyn',
+            )
         if self.preview is not None and len(self.preview) >= 2:
             bad = outside_by(self.preview, self.bound, EDGE_MARGIN) > 0
-            self.create_line(*self.to_px(self.preview), fill=COLORS['red' if bad else 'orange'],
-                             width=2, dash=(6, 4), tags='dyn')
+            self.create_line(
+                *self.to_px(self.preview),
+                fill=COLORS['red' if bad else 'orange'],
+                width=2,
+                dash=(6, 4),
+                tags='dyn',
+            )
         if len(self.sketch) >= 2:
-            self.create_line(*self.to_px(self.sketch), fill=self._sketch_color(),
-                             width=2, smooth=True, tags=('dyn', 'sketch'))
+            self.create_line(
+                *self.to_px(self.sketch),
+                fill=self._sketch_color(),
+                width=2,
+                smooth=True,
+                tags=('dyn', 'sketch'),
+            )
         if self.sketch_on and not self.sketch:
-            self.create_text(self.winfo_width() / 2, 14, fill=COLORS['ink'],
-                             text='Click and drag on the fabric to sketch one continuous line',
-                             font=(self.family, 9, 'italic'), tags='dyn')
+            self.create_text(
+                self.winfo_width() / 2,
+                14,
+                fill=COLORS['ink'],
+                text='Click and drag on the fabric to sketch one continuous line',
+                font=(self.family, 9, 'italic'),
+                tags='dyn',
+            )
 
     def _sketch_color(self):
         bad = outside_by(np.array(self.sketch), self.bound, EDGE_MARGIN) > 0
         return COLORS['red' if bad else 'sketch']
+
     # END_CITATION
 
     def _stitches(self, points, color, scale):
@@ -603,8 +697,9 @@ class FabricView(tk.Canvas):
         self.create_line(*xy, fill=color, width=1.5, joinstyle='round', tags='dyn')
         r = min(max(1.5, 0.0006 * scale), 3.0)
         for x, y in np.asarray(xy).reshape(-1, 2):
-            self.create_oval(x - r, y - r, x + r, y + r, fill=color, outline=COLORS['fabric'],
-                             tags='dyn')
+            self.create_oval(
+                x - r, y - r, x + r, y + r, fill=color, outline=COLORS['fabric'], tags='dyn'
+            )
 
     # ---- mouse -------------------------------------------------------------------------
 
@@ -694,13 +789,16 @@ class StitchPanel:
         status.pack(anchor='w', pady=(12, 0))
         self.status_dot = ttk.Label(status, text='●', style='DotIdle.TLabel')
         self.status_dot.pack(side='left')
-        ttk.Label(status, textvariable=self.status, style='Pill.TLabel', wraplength=1150,
-                  justify='left').pack(side='left', padx=(8, 0))
+        ttk.Label(
+            status, textvariable=self.status, style='Pill.TLabel', wraplength=1150, justify='left'
+        ).pack(side='left', padx=(8, 0))
         # packed before the panes so a short window never hides it
-        ttk.Label(main, style='Warn.TLabel',
-                  text='Stop ends the software only. It is not an emergency stop: '
-                       'use the pendant e-stop to halt the arm.').pack(side='bottom', anchor='w',
-                                                                       pady=(6, 0))
+        ttk.Label(
+            main,
+            style='Warn.TLabel',
+            text='Stop ends the software only. It is not an emergency stop: '
+            'use the pendant e-stop to halt the arm.',
+        ).pack(side='bottom', anchor='w', pady=(6, 0))
 
         panes = ttk.PanedWindow(main, orient='vertical')
         panes.pack(fill='both', expand=True, pady=(12, 0))
@@ -721,13 +819,28 @@ class StitchPanel:
         logs = ttk.Frame(panes, style='Card.TFrame', padding=(18, 12))
         panes.add(logs, weight=1)
         ttk.Label(logs, text='LAUNCH OUTPUT', style='Header.TLabel').pack(anchor='w')
-        self.log = scrolledtext.ScrolledText(logs, height=7, state='disabled', wrap='none',
-                                             font=(self.mono, 9), bg=COLORS['log'],
-                                             fg=COLORS['ink'], relief='flat', padx=8, pady=4,
-                                             highlightthickness=0)
-        self.log.vbar.configure(width=10, relief='flat', bd=0, elementborderwidth=0,
-                                troughcolor=COLORS['log'], bg=COLORS['line'],
-                                activebackground=COLORS['axis'])
+        self.log = scrolledtext.ScrolledText(
+            logs,
+            height=7,
+            state='disabled',
+            wrap='none',
+            font=(self.mono, 9),
+            bg=COLORS['log'],
+            fg=COLORS['ink'],
+            relief='flat',
+            padx=8,
+            pady=4,
+            highlightthickness=0,
+        )
+        self.log.vbar.configure(
+            width=10,
+            relief='flat',
+            bd=0,
+            elementborderwidth=0,
+            troughcolor=COLORS['log'],
+            bg=COLORS['line'],
+            activebackground=COLORS['axis'],
+        )
         self.log.pack(fill='both', expand=True, pady=(8, 0))
 
         for var in (self.shape, self.size_mm, self.rot_deg, self.cx_mm, self.cy_mm, self.mode):
@@ -763,11 +876,18 @@ class StitchPanel:
             self._images.append(image)
             images.append((states, image))
         # BEGIN_CITATION [5b]
-        style.element_create(name, 'image', images[0][1],
-                             *[(*states, image) for states, image in images[1:]],
-                             border=radius + 2, padding=padding, sticky='nsew',
-                             # min size as before: the large image is only for fast tiling
-                             width=size or 2 * radius + 6, height=size or 2 * radius + 6)
+        style.element_create(
+            name,
+            'image',
+            images[0][1],
+            *[(*states, image) for states, image in images[1:]],
+            border=radius + 2,
+            padding=padding,
+            sticky='nsew',
+            # min size as before: the large image is only for fast tiling
+            width=size or 2 * radius + 6,
+            height=size or 2 * radius + 6,
+        )
         # END_CITATION
 
     def _style(self, root):
@@ -777,31 +897,67 @@ class StitchPanel:
         c = COLORS
         f, mono = self.ui_family, self.mono
         self._images = []  # Tk drops images nothing refers to
-        style.configure('.', background=c['bg'], foreground=c['ink'], font=(f, 10),
-                        bordercolor=c['line'], lightcolor=c['panel'], darkcolor=c['line'],
-                        focuscolor=c['blue'])
+        style.configure(
+            '.',
+            background=c['bg'],
+            foreground=c['ink'],
+            font=(f, 10),
+            bordercolor=c['line'],
+            lightcolor=c['panel'],
+            darkcolor=c['line'],
+            focuscolor=c['blue'],
+        )
         style.configure('TFrame', background=c['bg'])
         style.configure('Body.TFrame', background=c['panel'], borderwidth=0)
         style.configure('TLabel', background=c['bg'])
         style.configure('Card.TLabel', background=c['panel'])
-        style.configure('Header.TLabel', background=c['panel'], foreground=c['muted'],
-                        font=(mono, 9))
-        style.configure('Legend.TLabel', background=c['panel'], foreground=c['muted'],
-                        font=(mono, 9))
-        style.configure('Muted.TLabel', background=c['panel'], foreground=c['muted'],
-                        font=(f, 9))
+        style.configure(
+            'Header.TLabel', background=c['panel'], foreground=c['muted'], font=(mono, 9)
+        )
+        style.configure(
+            'Legend.TLabel', background=c['panel'], foreground=c['muted'], font=(mono, 9)
+        )
+        style.configure('Muted.TLabel', background=c['panel'], foreground=c['muted'], font=(f, 9))
         style.configure('Warn.TLabel', foreground=c['red_dark'], font=(f, 9))
         style.configure('TPanedwindow', background=c['bg'])
 
         def label_layout(element):
-            return [(element, {'sticky': 'nsew', 'children': [
-                ('Label.padding', {'sticky': 'nsew', 'children': [
-                    ('Label.label', {'sticky': 'nsew'})]})]})]
+            return [
+                (
+                    element,
+                    {
+                        'sticky': 'nsew',
+                        'children': [
+                            (
+                                'Label.padding',
+                                {
+                                    'sticky': 'nsew',
+                                    'children': [('Label.label', {'sticky': 'nsew'})],
+                                },
+                            )
+                        ],
+                    },
+                )
+            ]
 
         def button_layout(element, kind):
-            return [(element, {'sticky': 'nsew', 'children': [
-                (f'{kind}.padding', {'sticky': 'nsew', 'children': [
-                    (f'{kind}.label', {'sticky': 'nsew'})]})]})]
+            return [
+                (
+                    element,
+                    {
+                        'sticky': 'nsew',
+                        'children': [
+                            (
+                                f'{kind}.padding',
+                                {
+                                    'sticky': 'nsew',
+                                    'children': [(f'{kind}.label', {'sticky': 'nsew'})],
+                                },
+                            )
+                        ],
+                    },
+                )
+            ]
 
         # borderless white cards, and the white status pill with its colored dot
         self._rounded(style, 'Card.round', c['bg'], [((), c['panel'], c['panel'])], radius=14)
@@ -809,21 +965,35 @@ class StitchPanel:
         self._rounded(style, 'Pill.round', c['bg'], [((), c['panel'], c['panel'])], radius=13)
         style.layout('Pill.TFrame', [('Pill.round', {'sticky': 'nsew'})])
         style.configure('Pill.TLabel', background=c['panel'], font=(f, 10))
-        for name, color in (('Idle', c['line_dark']), ('Ok', c['green']),
-                            ('Busy', c['orange']), ('Bad', c['red'])):
-            style.configure(f'Dot{name}.TLabel', background=c['panel'], foreground=color,
-                            font=(f, 9))
+        for name, color in (
+            ('Idle', c['line_dark']),
+            ('Ok', c['green']),
+            ('Busy', c['orange']),
+            ('Bad', c['red']),
+        ):
+            style.configure(
+                f'Dot{name}.TLabel', background=c['panel'], foreground=color, font=(f, 9)
+            )
 
         # buttons: cream by default, soft purple for the next step, soft red for Stop
         disabled = (('disabled',), c['off'], c['off'])
-        for name, fill, hover, pressed in (('Plain', c['cream'], c['hover'], c['pressed']),
-                                           ('Primary', c['purple_soft'], c['purple_hover'],
-                                            c['purple_pressed']),
-                                           ('Stop', c['red_soft'], c['red_hover'],
-                                            c['red_hover'])):
-            self._rounded(style, f'{name}.round', c['panel'], [
-                ((), fill, fill), disabled, (('pressed',), pressed, pressed),
-                (('active',), hover, hover)], radius=8)
+        for name, fill, hover, pressed in (
+            ('Plain', c['cream'], c['hover'], c['pressed']),
+            ('Primary', c['purple_soft'], c['purple_hover'], c['purple_pressed']),
+            ('Stop', c['red_soft'], c['red_hover'], c['red_hover']),
+        ):
+            self._rounded(
+                style,
+                f'{name}.round',
+                c['panel'],
+                [
+                    ((), fill, fill),
+                    disabled,
+                    (('pressed',), pressed, pressed),
+                    (('active',), hover, hover),
+                ],
+                radius=8,
+            )
         style.layout('TButton', button_layout('Plain.round', 'Button'))
         style.configure('TButton', padding=(14, 5), width=0, font=(f, 10, 'bold'))
         style.map('TButton', foreground=[('disabled', c['off_text'])])
@@ -833,75 +1003,160 @@ class StitchPanel:
         style.configure('Stop.TButton', foreground=c['red_dark'])
 
         # pattern modes: a segmented toggle, the selected one in soft purple
-        self._rounded(style, 'Track.round', c['panel'], [((), c['track'], c['track'])],
-                      radius=9)
+        self._rounded(style, 'Track.round', c['panel'], [((), c['track'], c['track'])], radius=9)
         style.layout('Track.TFrame', [('Track.round', {'sticky': 'nsew'})])
-        self._rounded(style, 'Mode.round', c['track'], [
-            ((), c['track'], c['track']), (('selected',), c['purple_soft'], c['purple_soft']),
-            (('disabled',), c['track'], c['track']), (('active',), c['hover'], c['hover'])],
-            radius=7)
+        self._rounded(
+            style,
+            'Mode.round',
+            c['track'],
+            [
+                ((), c['track'], c['track']),
+                (('selected',), c['purple_soft'], c['purple_soft']),
+                (('disabled',), c['track'], c['track']),
+                (('active',), c['hover'], c['hover']),
+            ],
+            radius=7,
+        )
         style.layout('Mode.Toolbutton', button_layout('Mode.round', 'Toolbutton'))
         style.configure('Mode.Toolbutton', padding=(12, 4), font=(mono, 9), foreground=c['muted'])
-        style.map('Mode.Toolbutton', foreground=[('disabled', c['off_text']),
-                                                 ('selected', c['purple_dark']),
-                                                 ('active', c['ink'])])
+        style.map(
+            'Mode.Toolbutton',
+            foreground=[
+                ('disabled', c['off_text']),
+                ('selected', c['purple_dark']),
+                ('active', c['ink']),
+            ],
+        )
         style.layout('Shape.TMenubutton', button_layout('Plain.round', 'Menubutton'))
         style.configure('Shape.TMenubutton', padding=(14, 5), font=(f, 10, 'bold'))
         style.map('Shape.TMenubutton', foreground=[('disabled', c['off_text'])])
 
         # number fields: cream, outlined in blue while typing, quiet arrows
-        self._rounded(style, 'Field.round', c['panel'], [
-            ((), c['cream'], c['cream']), (('disabled',), c['off'], c['off']),
-            (('focus',), c['panel'], c['blue'])], radius=7, padding=3)
-        style.layout('TSpinbox', [('Field.round', {'sticky': 'nsew', 'children': [
-            ('null', {'side': 'right', 'sticky': '', 'children': [
-                ('Spinbox.uparrow', {'side': 'top', 'sticky': 'e'}),
-                ('Spinbox.downarrow', {'side': 'bottom', 'sticky': 'e'})]}),
-            ('Spinbox.padding', {'sticky': 'nsew', 'children': [
-                ('Spinbox.textarea', {'sticky': 'nsew'})]})]})])
-        style.configure('TSpinbox', padding=(6, 2), arrowsize=9, arrowcolor=c['muted'],
-                        background=c['cream'], fieldbackground=c['cream'],
-                        bordercolor=c['cream'], lightcolor=c['cream'], darkcolor=c['cream'])
-        style.map('TSpinbox', foreground=[('disabled', c['off_text'])],
-                  fieldbackground=[('focus', c['panel'])],
-                  background=[('focus', c['panel'])], bordercolor=[('focus', c['panel'])],
-                  lightcolor=[('focus', c['panel'])], darkcolor=[('focus', c['panel'])])
+        self._rounded(
+            style,
+            'Field.round',
+            c['panel'],
+            [
+                ((), c['cream'], c['cream']),
+                (('disabled',), c['off'], c['off']),
+                (('focus',), c['panel'], c['blue']),
+            ],
+            radius=7,
+            padding=3,
+        )
+        style.layout(
+            'TSpinbox',
+            [
+                (
+                    'Field.round',
+                    {
+                        'sticky': 'nsew',
+                        'children': [
+                            (
+                                'null',
+                                {
+                                    'side': 'right',
+                                    'sticky': '',
+                                    'children': [
+                                        ('Spinbox.uparrow', {'side': 'top', 'sticky': 'e'}),
+                                        ('Spinbox.downarrow', {'side': 'bottom', 'sticky': 'e'}),
+                                    ],
+                                },
+                            ),
+                            (
+                                'Spinbox.padding',
+                                {
+                                    'sticky': 'nsew',
+                                    'children': [('Spinbox.textarea', {'sticky': 'nsew'})],
+                                },
+                            ),
+                        ],
+                    },
+                )
+            ],
+        )
+        style.configure(
+            'TSpinbox',
+            padding=(6, 2),
+            arrowsize=9,
+            arrowcolor=c['muted'],
+            background=c['cream'],
+            fieldbackground=c['cream'],
+            bordercolor=c['cream'],
+            lightcolor=c['cream'],
+            darkcolor=c['cream'],
+        )
+        style.map(
+            'TSpinbox',
+            foreground=[('disabled', c['off_text'])],
+            fieldbackground=[('focus', c['panel'])],
+            background=[('focus', c['panel'])],
+            bordercolor=[('focus', c['panel'])],
+            lightcolor=[('focus', c['panel'])],
+            darkcolor=[('focus', c['panel'])],
+        )
 
         # small checkboxes: a 13 px rounded box, purple with a white tick when on
         boxes = []
         for states, fill, border, mark in (
-                ((), c['panel'], c['line_dark'], None),
-                (('disabled', 'selected'), c['off_text'], c['off_text'], c['panel']),
-                (('disabled',), c['off'], c['line'], None),
-                (('selected',), c['purple'], c['purple'], c['panel']),
-                (('active',), c['panel'], c['purple'], None)):
+            ((), c['panel'], c['line_dark'], None),
+            (('disabled', 'selected'), c['off_text'], c['off_text'], c['panel']),
+            (('disabled',), c['off'], c['line'], None),
+            (('selected',), c['purple'], c['purple'], c['panel']),
+            (('active',), c['panel'], c['purple'], None),
+        ):
             box = rounded_rgb(13, 13, 3.5, fill, border, c['panel'], check=mark)
             box = np.concatenate((box, np.tile(hex_rgb(c['panel']), (13, 5, 1))), axis=1)
             image = photo(root, box)  # 5 px of card color is the gap before the text
             self._images.append(image)
             boxes.append((states, image))
-        style.element_create('Small.indicator', 'image', boxes[0][1],
-                             *[(*states, image) for states, image in boxes[1:]])
-        style.layout('Small.TCheckbutton', [('Checkbutton.padding', {
-            'sticky': 'nsew', 'children': [
-                ('Small.indicator', {'side': 'left', 'sticky': ''}),
-                ('Checkbutton.label', {'side': 'left', 'sticky': 'nsew'})]})])
-        style.configure('Small.TCheckbutton', background=c['panel'], foreground=c['muted'],
-                        font=(f, 9), padding=(2, 1))
-        style.map('Small.TCheckbutton', foreground=[('disabled', c['off_text'])],
-                  background=[('active', c['panel'])])
+        style.element_create(
+            'Small.indicator',
+            'image',
+            boxes[0][1],
+            *[(*states, image) for states, image in boxes[1:]],
+        )
+        style.layout(
+            'Small.TCheckbutton',
+            [
+                (
+                    'Checkbutton.padding',
+                    {
+                        'sticky': 'nsew',
+                        'children': [
+                            ('Small.indicator', {'side': 'left', 'sticky': ''}),
+                            ('Checkbutton.label', {'side': 'left', 'sticky': 'nsew'}),
+                        ],
+                    },
+                )
+            ],
+        )
+        style.configure(
+            'Small.TCheckbutton',
+            background=c['panel'],
+            foreground=c['muted'],
+            font=(f, 9),
+            padding=(2, 1),
+        )
+        style.map(
+            'Small.TCheckbutton',
+            foreground=[('disabled', c['off_text'])],
+            background=[('active', c['panel'])],
+        )
 
         # step chips: done (soft green with a drawn tick), next (soft purple), later (plain)
-        tick = rounded_rgb(11, 11, 0.5, c['green_soft'], c['green_soft'], c['green_soft'],
-                           check=c['green_dark'])
+        tick = rounded_rgb(
+            11, 11, 0.5, c['green_soft'], c['green_soft'], c['green_soft'], check=c['green_dark']
+        )
         self.tick = photo(root, tick)
-        for name, fill, text in (('Done', c['green_soft'], c['green_dark']),
-                                 ('Next', c['purple_soft'], c['purple_dark']),
-                                 ('Later', c['bg'], c['muted'])):
+        for name, fill, text in (
+            ('Done', c['green_soft'], c['green_dark']),
+            ('Next', c['purple_soft'], c['purple_dark']),
+            ('Later', c['bg'], c['muted']),
+        ):
             self._rounded(style, f'Step{name}.round', c['bg'], [((), fill, fill)], radius=12)
             style.layout(f'Step{name}.TLabel', label_layout(f'Step{name}.round'))
-            style.configure(f'Step{name}.TLabel', foreground=text, padding=(12, 4),
-                            font=(mono, 9))
+            style.configure(f'Step{name}.TLabel', foreground=text, padding=(12, 4), font=(mono, 9))
 
     # BEGIN_CITATION [5b]
     def _scroll_column(self, parent):
@@ -956,6 +1211,7 @@ class StitchPanel:
         # call when a card changes height; refit again once Tk has recomputed the sizes
         self.fit_left = lambda: (self.root.after_idle(fit), self.root.after(60, fit))
         return inner
+
     # END_CITATION
 
     def _card(self, parent, title, family, expand=False):
@@ -974,8 +1230,9 @@ class StitchPanel:
         labels = []
         for i, name in enumerate(STEPS):
             if i:
-                ttk.Label(row, text='—', foreground=COLORS['line_dark'],
-                          font=(self.mono, 9)).pack(side='left', padx=4)
+                ttk.Label(row, text='—', foreground=COLORS['line_dark'], font=(self.mono, 9)).pack(
+                    side='left', padx=4
+                )
             label = ttk.Label(row, text=f'{i + 1}  {name.upper()}', style='StepLater.TLabel')
             label.pack(side='left')
             labels.append(label)
@@ -985,29 +1242,34 @@ class StitchPanel:
         body = self._card(parent, 'Bring-up', family)
         row = ttk.Frame(body, style='Body.TFrame')
         row.pack(fill='x')
-        self.launch_btn = ttk.Button(row, text='1  Launch', style='Primary.TButton',
-                                     command=self.start_launch)
+        self.launch_btn = ttk.Button(
+            row, text='1  Launch', style='Primary.TButton', command=self.start_launch
+        )
         self.launch_btn.pack(side='left')
-        self.stop_btn = ttk.Button(row, text='Stop', style='Stop.TButton',
-                                   command=self.stop_launch)
+        self.stop_btn = ttk.Button(
+            row, text='Stop', style='Stop.TButton', command=self.stop_launch
+        )
         self.stop_btn.pack(side='left', padx=8)
-        self.demo_box = ttk.Checkbutton(row, text='Demo (mock hardware)', variable=self.demo,
-                                        style='Small.TCheckbutton')
+        self.demo_box = ttk.Checkbutton(
+            row, text='Demo (mock hardware)', variable=self.demo, style='Small.TCheckbutton'
+        )
         self.demo_box.pack(side='right')
         # Off by default: not everyone has foxglove_bridge installed
-        self.foxglove_box = ttk.Checkbutton(row, text='Foxglove', variable=self.foxglove,
-                                            style='Small.TCheckbutton')
+        self.foxglove_box = ttk.Checkbutton(
+            row, text='Foxglove', variable=self.foxglove, style='Small.TCheckbutton'
+        )
         self.foxglove_box.pack(side='right', padx=(0, 10))
         row = ttk.Frame(body, style='Body.TFrame')
         row.pack(fill='x', pady=(8, 0))
-        self.contact_btn = ttk.Button(row, text='2  Enable contact sensing',
-                                      command=self.activate_contact)
+        self.contact_btn = ttk.Button(
+            row, text='2  Enable contact sensing', command=self.activate_contact
+        )
         self.contact_btn.pack(side='left')
-        self.setup_btn = ttk.Button(row, text='3  Calibrate fabric height',
-                                    command=self.setup)
+        self.setup_btn = ttk.Button(row, text='3  Calibrate fabric height', command=self.setup)
         self.setup_btn.pack(side='left', padx=8)
         ttk.Label(body, textvariable=self.contact_text, style='Muted.TLabel').pack(
-            anchor='w', pady=(6, 0))
+            anchor='w', pady=(6, 0)
+        )
         ttk.Label(body, textvariable=self.services, style='Muted.TLabel').pack(anchor='w')
 
     def _pattern_card(self, parent, family):
@@ -1016,8 +1278,9 @@ class StitchPanel:
         modes.pack(anchor='w')
         self.mode_btns = []
         for value, text in MODES:
-            button = ttk.Radiobutton(modes, text=text.upper(), value=value, variable=self.mode,
-                                     style='Mode.Toolbutton')
+            button = ttk.Radiobutton(
+                modes, text=text.upper(), value=value, variable=self.mode, style='Mode.Toolbutton'
+            )
             button.pack(side='left')
             self.mode_btns.append(button)
 
@@ -1027,66 +1290,103 @@ class StitchPanel:
 
         shape = ttk.Frame(holder, style='Body.TFrame')
         self.mode_panels['shape'] = shape
-        self.shape_mb = ttk.Menubutton(shape, textvariable=self.shape_label,
-                                       style='Shape.TMenubutton')
-        self.shape_menu = tk.Menu(self.shape_mb, tearoff=False, bg=COLORS['panel'],
-                                  fg=COLORS['ink'], activebackground=COLORS['cream'],
-                                  activeforeground=COLORS['ink'], activeborderwidth=0,
-                                  font=(self.ui_family, 10), relief='flat', bd=4)
+        self.shape_mb = ttk.Menubutton(
+            shape, textvariable=self.shape_label, style='Shape.TMenubutton'
+        )
+        self.shape_menu = tk.Menu(
+            self.shape_mb,
+            tearoff=False,
+            bg=COLORS['panel'],
+            fg=COLORS['ink'],
+            activebackground=COLORS['cream'],
+            activeforeground=COLORS['ink'],
+            activeborderwidth=0,
+            font=(self.ui_family, 10),
+            relief='flat',
+            bd=4,
+        )
         for name in SHAPE_NAMES:
-            self.shape_menu.add_radiobutton(label=name.capitalize(), value=name,
-                                            variable=self.shape)
+            self.shape_menu.add_radiobutton(
+                label=name.capitalize(), value=name, variable=self.shape
+            )
         self.shape_mb['menu'] = self.shape_menu
         # opens on click (Menubutton default): a hover post() never closed by itself
         self.shape_mb.pack(anchor='w')
 
         image = ttk.Frame(holder, style='Body.TFrame')
         self.mode_panels['image'] = image
-        ttk.Label(image, style='Card.TLabel', justify='left', wraplength=430, text=(
-            'Pick a PNG or JPG of one dark shape on a light background, or a transparent PNG. '
-            'Its outline is stitched (not filled); Size is its larger side.')).pack(anchor='w')
+        ttk.Label(
+            image,
+            style='Card.TLabel',
+            justify='left',
+            wraplength=430,
+            text=(
+                'Pick a PNG or JPG of one dark shape on a light background, or a transparent PNG. '
+                'Its outline is stitched (not filled); Size is its larger side.'
+            ),
+        ).pack(anchor='w')
         row = ttk.Frame(image, style='Body.TFrame')
         row.pack(fill='x', pady=(6, 0))
         self.image_btn = ttk.Button(row, text='Choose image…', command=self.choose_image)
         self.image_btn.pack(side='left')
         ttk.Label(row, textvariable=self.image_name, style='Muted.TLabel').pack(
-            side='left', padx=(10, 0))
+            side='left', padx=(10, 0)
+        )
 
         # size, rotation and center: shared by Shape and Image, shown under their panel
         self.placement = ttk.Frame(body, style='Body.TFrame')
         self.shape_entries = []
-        fields = (('Size (mm)', self.size_mm, 5, 150, 1),
-                  ('Rotation (° CCW)', self.rot_deg, -180, 180, 5),
-                  ('Center x (mm)', self.cx_mm, -80, 80, 1),
-                  ('Center y (mm)', self.cy_mm, -80, 80, 1))
+        fields = (
+            ('Size (mm)', self.size_mm, 5, 150, 1),
+            ('Rotation (° CCW)', self.rot_deg, -180, 180, 5),
+            ('Center x (mm)', self.cx_mm, -80, 80, 1),
+            ('Center y (mm)', self.cy_mm, -80, 80, 1),
+        )
         for i, (label, var, low, high, step) in enumerate(fields):
             ttk.Label(self.placement, text=label, style='Card.TLabel').grid(
-                row=i // 2, column=2 * (i % 2), sticky='w', padx=(0, 10), pady=4)
-            spin = ttk.Spinbox(self.placement, textvariable=var, from_=low, to=high,
-                               increment=step, width=7)
+                row=i // 2, column=2 * (i % 2), sticky='w', padx=(0, 10), pady=4
+            )
+            spin = ttk.Spinbox(
+                self.placement, textvariable=var, from_=low, to=high, increment=step, width=7
+            )
             spin.grid(row=i // 2, column=2 * (i % 2) + 1, sticky='w', padx=(0, 22), pady=4)
             self.shape_entries.append(spin)
 
         drawing = ttk.Frame(holder, style='Body.TFrame')
         self.mode_panels['drawing'] = drawing
-        ttk.Label(drawing, style='Card.TLabel', justify='left', wraplength=430, text=(
-            'Draw ONE continuous line with a sharpie inside the dashed margin, park the arm out '
-            'of the scene camera\'s view, then Load. Approve it in the camera window with "a" '
-            '(reject with "r"). The stitches land where you drew.')).pack(anchor='w')
+        ttk.Label(
+            drawing,
+            style='Card.TLabel',
+            justify='left',
+            wraplength=430,
+            text=(
+                'Draw ONE continuous line with a sharpie inside the dashed margin, park the arm '
+                "out of the scene camera's view, then Load. Approve it in the camera window "
+                'with "a" (reject with "r"). The stitches land where you drew.'
+            ),
+        ).pack(anchor='w')
 
         mouse = ttk.Frame(holder, style='Body.TFrame')
         self.mode_panels['mouse'] = mouse
-        ttk.Label(mouse, style='Card.TLabel', justify='left', wraplength=430, text=(
-            'Click and drag on the fabric view to sketch one continuous line. Ends that meet '
-            'close into a loop. Drawing again starts over.')).pack(anchor='w')
+        ttk.Label(
+            mouse,
+            style='Card.TLabel',
+            justify='left',
+            wraplength=430,
+            text=(
+                'Click and drag on the fabric view to sketch one continuous line. Ends that meet '
+                'close into a loop. Drawing again starts over.'
+            ),
+        ).pack(anchor='w')
         self.clear_sketch_btn = ttk.Button(mouse, text='Clear sketch', command=self.clear_sketch)
         self.clear_sketch_btn.pack(anchor='w', pady=(6, 0))
 
         # Load sits at the bottom of the card, right above Stitch
         self.load_btn = ttk.Button(body, text='4  Load pattern', command=self.load_pattern)
         self.load_btn.pack(side='bottom', anchor='w', pady=(8, 0))
-        ttk.Label(body, textvariable=self.preview_note, style='Muted.TLabel',
-                  wraplength=430).pack(side='bottom', anchor='w', pady=(8, 0))
+        ttk.Label(body, textvariable=self.preview_note, style='Muted.TLabel', wraplength=430).pack(
+            side='bottom', anchor='w', pady=(8, 0)
+        )
 
     def _stitch_card(self, parent, family):
         body = self._card(parent, 'Stitch', family)
@@ -1099,21 +1399,27 @@ class StitchPanel:
         title = ttk.Frame(parent, style='Body.TFrame')
         title.grid(row=0, column=0, sticky='ew')
         ttk.Label(title, text='FABRIC PREVIEW', style='Header.TLabel').pack(side='left')
-        ttk.Label(title, text='platform frame · mm', style='Legend.TLabel').pack(
-            side='right')
-        self.view = FabricView(parent, on_sketch=self.sketch_done, on_hover=self._show_cursor,
-                               family=self.mono)
+        ttk.Label(title, text='platform frame · mm', style='Legend.TLabel').pack(side='right')
+        self.view = FabricView(
+            parent, on_sketch=self.sketch_done, on_hover=self._show_cursor, family=self.mono
+        )
         self.view.grid(row=1, column=0, sticky='nsew', pady=(10, 10))
         legend = ttk.Frame(parent, style='Body.TFrame')
         legend.grid(row=2, column=0, sticky='ew')
-        for color, text in ((COLORS['blue'], 'loaded'), (COLORS['pink'], 'stitched'),
-                            (COLORS['orange'], 'preview'), (COLORS['red'], 'off fabric'),
-                            (COLORS['margin'], 'margin')):
+        for color, text in (
+            (COLORS['blue'], 'loaded'),
+            (COLORS['pink'], 'stitched'),
+            (COLORS['orange'], 'preview'),
+            (COLORS['red'], 'off fabric'),
+            (COLORS['margin'], 'margin'),
+        ):
             ttk.Label(legend, text='●', foreground=color, style='Legend.TLabel').pack(
-                side='left', padx=(0, 4))
+                side='left', padx=(0, 4)
+            )
             ttk.Label(legend, text=text, style='Legend.TLabel').pack(side='left', padx=(0, 14))
-        ttk.Label(legend, textvariable=self.cursor, style='Legend.TLabel').pack(side='left',
-                                                                                padx=(6, 0))
+        ttk.Label(legend, textvariable=self.cursor, style='Legend.TLabel').pack(
+            side='left', padx=(6, 0)
+        )
         self.clear_btn = ttk.Button(legend, text='Clear stitched', command=self.clear_history)
         self.clear_btn.pack(side='right')
 
@@ -1129,8 +1435,9 @@ class StitchPanel:
         :return: (size m, rotation deg, center x m, center y m), or None if a field is invalid
         """
         try:
-            size, rot, cx, cy = (float(v.get()) for v in
-                                 (self.size_mm, self.rot_deg, self.cx_mm, self.cy_mm))
+            size, rot, cx, cy = (
+                float(v.get()) for v in (self.size_mm, self.rot_deg, self.cx_mm, self.cy_mm)
+            )
         except ValueError:
             return None
         if size <= 0 or not all(np.isfinite((size, rot, cx, cy))):
@@ -1147,6 +1454,7 @@ class StitchPanel:
     def _run_preview(self):
         self._preview_job = None
         self.update_preview()
+
     # END_CITATION
 
     def update_preview(self):
@@ -1179,8 +1487,12 @@ class StitchPanel:
                 size, rot, cx, cy = values
                 stroke, closed = make_shape(self.shape.get(), size)
                 stroke = place(stroke, center=(cx, cy), rotation_deg=rot)
-                points = resample(as_stroke(stroke), STITCH_LENGTH,
-                                  corner_angle_deg=CORNER_ANGLE_DEG, closed=closed)
+                points = resample(
+                    as_stroke(stroke),
+                    STITCH_LENGTH,
+                    corner_angle_deg=CORNER_ANGLE_DEG,
+                    closed=closed,
+                )
                 if closed:
                     points = np.vstack((points, points[:1]))
                 self.view.preview = points
@@ -1193,9 +1505,12 @@ class StitchPanel:
                 note = 'Enter numbers: size > 0 mm, rotation in degrees, center in mm.'
             else:
                 # the same steps pattern_node takes with a mouse sketch
-                stitches = resample(simplify(as_stroke(points), NODE_SIMPLIFY, closed=True),
-                                    STITCH_LENGTH, corner_angle_deg=CORNER_ANGLE_DEG,
-                                    closed=True)
+                stitches = resample(
+                    simplify(as_stroke(points), NODE_SIMPLIFY, closed=True),
+                    STITCH_LENGTH,
+                    corner_angle_deg=CORNER_ANGLE_DEG,
+                    closed=True,
+                )
                 self.view.preview = np.vstack((stitches, stitches[:1]))
                 note = self._fit_note(self.view.preview)
         elif mode == 'mouse':
@@ -1211,8 +1526,10 @@ class StitchPanel:
         """Say how many stitches and whether the pattern fits on the fabric."""
         over = outside_by(points, self.view.bound, EDGE_MARGIN)
         if over > 0:
-            return (f'Off the fabric by {over * 1000:.1f} mm (must stay '
-                    f'{EDGE_MARGIN * 1000:.0f} mm inside the edge): pattern_node will refuse it.')
+            return (
+                f'Off the fabric by {over * 1000:.1f} mm (must stay '
+                f'{EDGE_MARGIN * 1000:.0f} mm inside the edge): pattern_node will refuse it.'
+            )
         if sketch:
             length = float(np.sum(np.linalg.norm(np.diff(points, axis=0), axis=1)))
             stitches = length / STITCH_LENGTH
@@ -1222,8 +1539,10 @@ class StitchPanel:
     def choose_image(self):
         """Pick a picture and trace the outline of its biggest shape."""
         path = filedialog.askopenfilename(
-            parent=self.root, title='Choose an image to outline',
-            filetypes=[('Images', '*.png *.jpg *.jpeg *.bmp'), ('All files', '*')])
+            parent=self.root,
+            title='Choose an image to outline',
+            filetypes=[('Images', '*.png *.jpg *.jpeg *.bmp'), ('All files', '*')],
+        )
         if not path:
             return
         picture = cv2.imread(path, cv2.IMREAD_UNCHANGED)
@@ -1239,8 +1558,7 @@ class StitchPanel:
         else:
             self.image_name.set(os.path.basename(path))
             self.status_bad = False
-            self.status.set(f'Traced {os.path.basename(path)}: set its size and place, then '
-                            'Load.')
+            self.status.set(f'Traced {os.path.basename(path)}: set its size and place, then Load.')
         self._refresh_key = None
         self.update_preview()
 
@@ -1278,9 +1596,10 @@ class StitchPanel:
     def start_launch(self):
         """Run stitch.launch.xml."""
         if not self.demo.get() and not messagebox.askokcancel(
-                'Real robot',
-                'Launching for the real UR7e. start_robot.launch.py must already be running, '
-                'and the e-stop must be in reach. Continue?'):
+            'Real robot',
+            'Launching for the real UR7e. start_robot.launch.py must already be running, '
+            'and the e-stop must be in reach. Continue?',
+        ):
             return
         try:
             self.launch.start(self.demo.get(), self.foxglove.get())
@@ -1317,25 +1636,28 @@ class StitchPanel:
     def setup(self):
         """Ask stitch_node to calibrate the fabric height."""
         if self.busy or not messagebox.askokcancel(
-                'Confirm motion',
-                'The arm will move to probe the fabric. Confirm everyone is clear.'):
+            'Confirm motion', 'The arm will move to probe the fabric. Confirm everyone is clear.'
+        ):
             return
         self.begin('setup', 'Calibrating fabric Z…')
         self.ros.call_empty(
-            self.ros.setup, lambda ok, msg: self.root.after(0, self.finish, 'setup', ok, msg))
+            self.ros.setup, lambda ok, msg: self.root.after(0, self.finish, 'setup', ok, msg)
+        )
 
     def stitch(self):
         """Ask stitch_node to stitch the loaded pattern."""
         if self.busy or not (self.calibrated and self.loaded):
             return
         if not messagebox.askokcancel(
-                'Confirm stitching',
-                f'The arm will stitch the {self.loaded} pattern. Confirm the thread is '
-                'prepared and everyone is clear.'):
+            'Confirm stitching',
+            f'The arm will stitch the {self.loaded} pattern. Confirm the thread is '
+            'prepared and everyone is clear.',
+        ):
             return
         self.begin('stitch', f'Stitching {self.loaded}… (the call returns when stitching ends)')
         self.ros.call_empty(
-            self.ros.stitch, lambda ok, msg: self.root.after(0, self.finish, 'stitch', ok, msg))
+            self.ros.stitch, lambda ok, msg: self.root.after(0, self.finish, 'stitch', ok, msg)
+        )
 
     def activate_contact(self):
         """Activate tool_contact_controller in the controller manager."""
@@ -1343,8 +1665,8 @@ class StitchPanel:
             return
         self.begin('contact', f'Activating {CONTACT_CONTROLLER}…')
         self.ros.activate_controller(
-            CONTACT_CONTROLLER,
-            lambda ok, msg: self.root.after(0, self.finish, 'contact', ok, msg))
+            CONTACT_CONTROLLER, lambda ok, msg: self.root.after(0, self.finish, 'contact', ok, msg)
+        )
 
     def load_pattern(self):
         """Send the pattern set up in the current mode to pattern_node."""
@@ -1357,8 +1679,13 @@ class StitchPanel:
                 return
             size, rot, cx, cy = values
             name = self.shape.get()
-            params = {'pattern': name, 'size': size, 'center_x': cx, 'center_y': cy,
-                      'rotation_deg': rot}
+            params = {
+                'pattern': name,
+                'size': size,
+                'center_x': cx,
+                'center_y': cy,
+                'rotation_deg': rot,
+            }
             message = f'Loading {name}…'
         elif mode == 'drawing':
             name = 'drawing'
@@ -1370,20 +1697,27 @@ class StitchPanel:
                 return
             name = 'image'
             # pattern_node stitches it the same way as a mouse sketch: one ordered loop
-            params = {'pattern': 'mouse', 'mouse_x': [float(v) for v in points[:, 0]],
-                      'mouse_y': [float(v) for v in points[:, 1]]}
+            params = {
+                'pattern': 'mouse',
+                'mouse_x': [float(v) for v in points[:, 0]],
+                'mouse_y': [float(v) for v in points[:, 1]],
+            }
             message = f'Loading the outline of {self.image_name.get()}…'
         else:
             if len(self.view.sketch) < 2:
                 return
             name = 'mouse'
             sketch = np.array(self.view.sketch)
-            params = {'pattern': 'mouse', 'mouse_x': [float(v) for v in sketch[:, 0]],
-                      'mouse_y': [float(v) for v in sketch[:, 1]]}
+            params = {
+                'pattern': 'mouse',
+                'mouse_x': [float(v) for v in sketch[:, 0]],
+                'mouse_y': [float(v) for v in sketch[:, 1]],
+            }
             message = 'Loading the mouse sketch…'
         self.begin(name, message)
         self.ros.call_select(
-            params, lambda ok, msg: self.root.after(0, self.finish, name, ok, msg))
+            params, lambda ok, msg: self.root.after(0, self.finish, name, ok, msg)
+        )
 
     def begin(self, name, message):
         """Mark a service call as in flight."""
@@ -1399,21 +1733,30 @@ class StitchPanel:
         if name == 'contact':
             self.contact = ok
             self.contact_text.set(f'{CONTACT_CONTROLLER}: {message}')
-            self.status.set(('Contact sensing ready. ' if ok else 'Contact sensing NOT active: '
-                             'calibration cannot sense the fabric. ') + message)
+            self.status.set(
+                (
+                    'Contact sensing ready. '
+                    if ok
+                    else 'Contact sensing NOT active: calibration cannot sense the fabric. '
+                )
+                + message
+            )
         elif not ok:
             self.status.set(f'{name} failed: {message or "no reason given"}')
         elif name == 'setup':
             self.calibrated = True
-            self.status.set('Calibration finished. Check the stitch_node output below for the '
-                            'result.')
+            self.status.set(
+                'Calibration finished. Check the stitch_node output below for the result.'
+            )
         elif name == 'stitch':
             self.stitched = True
             if self.ros.pattern is not None:
                 self.view.history.append(self.ros.pattern.copy())
                 self.view.redraw()
-            self.status.set('Stitch pattern returned. stitch_node does not report success: '
-                            'check its output below.')
+            self.status.set(
+                'Stitch pattern returned. stitch_node does not report success: '
+                'check its output below.'
+            )
         else:
             self.loaded = name
             self.stitched = False
@@ -1436,13 +1779,28 @@ class StitchPanel:
         idle = self.busy is None
         controllers_up = running and self.ros.controllers_ready()
         mode = self.mode.get()
-        ready = {'shape': self.shape_values() is not None, 'drawing': True,
-                 'mouse': len(self.view.sketch) >= 2,
-                 'image': self.image_points() is not None}[mode]
+        ready = {
+            'shape': self.shape_values() is not None,
+            'drawing': True,
+            'mouse': len(self.view.sketch) >= 2,
+            'image': self.image_points() is not None,
+        }[mode]
         # BEGIN_CITATION [5b]
         # restyling ~15 ttk widgets every poll is costly: skip when nothing changed
-        key = (running, setup_up, select_up, stitch_up, self.busy, controllers_up, ready,
-               self.calibrated, self.loaded, self.contact, self.stitched, self.status_bad)
+        key = (
+            running,
+            setup_up,
+            select_up,
+            stitch_up,
+            self.busy,
+            controllers_up,
+            ready,
+            self.calibrated,
+            self.loaded,
+            self.contact,
+            self.stitched,
+            self.status_bad,
+        )
         if key == self._refresh_key:
             return
         self._refresh_key = key
@@ -1458,8 +1816,11 @@ class StitchPanel:
         enable(self.setup_btn, setup_up and idle)
         enable(self.contact_btn, controllers_up and idle)
         enable(self.load_btn, select_up and idle and ready)
-        for widget in self.mode_btns + self.shape_entries + [self.clear_sketch_btn,
-                                                             self.shape_mb, self.image_btn]:
+        for widget in (
+            self.mode_btns
+            + self.shape_entries
+            + [self.clear_sketch_btn, self.shape_mb, self.image_btn]
+        ):
             enable(widget, idle)
         enable(self.stitch_btn, stitch_up and idle and self.calibrated and bool(self.loaded))
         if not running:
@@ -1474,30 +1835,48 @@ class StitchPanel:
 
         if running:
             mark = {True: 'up', False: 'waiting'}
-            self.services.set(f'/setup: {mark[setup_up]}    /select_pattern: {mark[select_up]}'
-                              f'    /stitch_pattern: {mark[stitch_up]}')
+            self.services.set(
+                f'/setup: {mark[setup_up]}    /select_pattern: {mark[select_up]}'
+                f'    /stitch_pattern: {mark[stitch_up]}'
+            )
         else:
             self.services.set('Nodes not running')
 
-        done = [running and setup_up and select_up, bool(self.contact), self.calibrated,
-                bool(self.loaded), self.stitched]
+        done = [
+            running and setup_up and select_up,
+            bool(self.contact),
+            self.calibrated,
+            bool(self.loaded),
+            self.stitched,
+        ]
         upcoming = next((i for i, d in enumerate(done) if not d), None)
         for i, label in enumerate(self.steps):
             if done[i]:
-                label.configure(text=f' {STEPS[i].upper()}', style='StepDone.TLabel',
-                                image=self.tick, compound='left')
+                label.configure(
+                    text=f' {STEPS[i].upper()}',
+                    style='StepDone.TLabel',
+                    image=self.tick,
+                    compound='left',
+                )
             elif i == upcoming:
-                label.configure(text=f'{i + 1}  {STEPS[i].upper()}', style='StepNext.TLabel',
-                                image='')
+                label.configure(
+                    text=f'{i + 1}  {STEPS[i].upper()}', style='StepNext.TLabel', image=''
+                )
             else:
-                label.configure(text=f'{i + 1}  {STEPS[i].upper()}', style='StepLater.TLabel',
-                                image='')
+                label.configure(
+                    text=f'{i + 1}  {STEPS[i].upper()}', style='StepLater.TLabel', image=''
+                )
 
         # the button for the next step is purple, the rest stay cream; once everything is done,
         # loading another pattern is next
         primary = upcoming if upcoming is not None else 3
-        buttons = (self.launch_btn, self.contact_btn, self.setup_btn, self.load_btn,
-                   self.stitch_btn)
+        buttons = (
+            self.launch_btn,
+            self.contact_btn,
+            self.setup_btn,
+            self.load_btn,
+            self.stitch_btn,
+        )
         for i, button in enumerate(buttons):
             button.configure(style='Primary.TButton' if i == primary else 'TButton')
         if self.busy is not None:
@@ -1524,8 +1903,12 @@ class StitchPanel:
                 self.busy = None
                 self.status.set('The launch exited on its own. See the output below.')
             # activate tool contact once, as soon as the controller manager is up
-            if (self.contact is None and self.busy is None and self.launch.running()
-                    and self.ros.controllers_ready()):
+            if (
+                self.contact is None
+                and self.busy is None
+                and self.launch.running()
+                and self.ros.controllers_ready()
+            ):
                 self.activate_contact()
             self.refresh()
         self.root.after(20, self.poll_ros)

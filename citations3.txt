@@ -105,3 +105,8 @@ Oliver Sterling-Angus
 [10c] ChatGpt. OpenAI. Used on 12/10/26.
      Used to make northwestern_n() in pattern.py, which generates a continuous filled
      Northwestern N as an ordered list of XY points.
+
+[11c] Claude Opus 5.5 (claude-opus-5-5), Anthropic, via Claude Code. Used on 12/11/26.
+     Used to write the module, method and function docstrings in stitch_node.py, and to
+     fix ruff lint errors (line length, docstring format, and a parameter named dir) in
+     gui.py, stitch_node.py and tuning.py.

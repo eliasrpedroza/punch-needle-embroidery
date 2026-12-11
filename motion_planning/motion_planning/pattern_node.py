@@ -40,15 +40,26 @@ SERVICES:
         For pattern 'mouse' it also takes mouse_x and mouse_y (double arrays): the
         pts of a mouse drawing, in order, in meters in frame_id.
         If the new pattern can't be built, the params go back to the old ones.
+
 """
 
 import math
 
-from geometry_msgs.msg import Point, PolygonStamped, Pose, PoseArray, Quaternion
-from motion_planning.pattern import (
-    as_stroke, is_closed, make_shape, place, resample, SHAPE_NAMES, simplify,
-    stroke_length, strokes_from_points, travel_directions
-)
+from geometry_msgs.msg import Point
+from geometry_msgs.msg import PolygonStamped
+from geometry_msgs.msg import Pose
+from geometry_msgs.msg import PoseArray
+from geometry_msgs.msg import Quaternion
+from motion_planning.pattern import as_stroke
+from motion_planning.pattern import is_closed
+from motion_planning.pattern import make_shape
+from motion_planning.pattern import place
+from motion_planning.pattern import resample
+from motion_planning.pattern import SHAPE_NAMES
+from motion_planning.pattern import simplify
+from motion_planning.pattern import stroke_length
+from motion_planning.pattern import strokes_from_points
+from motion_planning.pattern import travel_directions
 from motion_planning_interfaces.srv import GetSkeleton
 import numpy as np
 from rcl_interfaces.srv import SetParametersAtomically
@@ -57,7 +68,8 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy
+from rclpy.qos import QoSProfile
 from visualization_msgs.msg import Marker
 
 
@@ -200,7 +212,8 @@ class PatternNode(Node):
         """
         if msg.header.frame_id != self.get_parameter('frame_id').value:
             self.get_logger().warning(
-                f'fabric_bound is in {msg.header.frame_id}, not frame_id: not used', once=True)
+                f'fabric_bound is in {msg.header.frame_id}, not frame_id: not used', once=True
+            )
             return
         xs = [pt.x for pt in msg.polygon.points]
         ys = [pt.y for pt in msg.polygon.points]
@@ -214,8 +227,9 @@ class PatternNode(Node):
         :raises ValueError: if any stitch is outside, saying by how much
         """
         if self.bound is None:
-            self.get_logger().warning('No fabric_bound yet: pattern not checked against '
-                                      'the fabric edge', once=True)
+            self.get_logger().warning(
+                'No fabric_bound yet: pattern not checked against the fabric edge', once=True
+            )
             return
         margin = self.get_parameter('edge_margin').value
         x_min, x_max, y_min, y_max = self.bound
@@ -224,9 +238,11 @@ class PatternNode(Node):
         # how far each stitch sticks out past the allowed box (0 if inside)
         out = np.maximum(lo - points, 0.0) + np.maximum(points - hi, 0.0)
         if np.any(out > 1e-9):
-            raise ValueError(f'pattern leaves the fabric by up to {out.max() * 1000:.1f} mm '
-                             f'(keep it {margin * 1000:.0f} mm inside the edge): '
-                             'make it smaller or move it')
+            raise ValueError(
+                f'pattern leaves the fabric by up to {out.max() * 1000:.1f} mm '
+                f'(keep it {margin * 1000:.0f} mm inside the edge): '
+                'make it smaller or move it'
+            )
 
     def mouse_stitches(self):
         """
@@ -273,8 +289,10 @@ class PatternNode(Node):
         if not strokes:
             raise ValueError('the drawing has no stroke long enough to stitch')
         if len(strokes) > 1:
-            raise ValueError(f'the drawing has {len(strokes)} separate strokes; '
-                             'only one continuous stroke can be stitched')
+            raise ValueError(
+                f'the drawing has {len(strokes)} separate strokes; '
+                'only one continuous stroke can be stitched'
+            )
         return strokes[0]
 
     async def fetch_drawing(self):
@@ -300,7 +318,7 @@ class PatternNode(Node):
             return False, str(error)
         return True, ''
 
-# BEGIN CITATION [2e]
+    # BEGIN CITATION [2e]
     async def select_pattern_cb(self, request, response):
         """
         Set the pattern from the GUI's values and republish it.
@@ -351,13 +369,20 @@ class PatternNode(Node):
         ]
 
         # Translate the GUI's names to this node's params, set them all or none
-        result = self.set_parameters_atomically([
-            Parameter('shape', value=shape),
-            Parameter('size', value=float(gui.get('size', self.get_parameter('size').value))),
-            Parameter('center', value=[float(gui.get('center_x', center[0])),
-                                       float(gui.get('center_y', center[1]))]),
-            Parameter('rotation_deg', value=float(gui.get('rotation_deg', rotation))),
-        ])
+        result = self.set_parameters_atomically(
+            [
+                Parameter('shape', value=shape),
+                Parameter('size', value=float(gui.get('size', self.get_parameter('size').value))),
+                Parameter(
+                    'center',
+                    value=[
+                        float(gui.get('center_x', center[0])),
+                        float(gui.get('center_y', center[1])),
+                    ],
+                ),
+                Parameter('rotation_deg', value=float(gui.get('rotation_deg', rotation))),
+            ]
+        )
         if result.successful and not self.publish_pattern():
             # Nothing new was published, so the old pattern is still on /pattern:
             # put the params back to match it
@@ -366,6 +391,8 @@ class PatternNode(Node):
             result.reason = self.last_error
         response.result = result
         return response
+
+
 # END CITATION
 
 

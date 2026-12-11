@@ -50,7 +50,7 @@ class MotionPlanningInterface:
 
         # Create the gripper (its own action, not planned through MoveIt)
         self.gripper = Gripper(node)
-        
+
         # Create the planning scene if requested
         self.scene = None
 
@@ -61,4 +61,3 @@ class MotionPlanningInterface:
                 ee_frame=ee_link,
                 finger_links=finger_links,
             )
-                

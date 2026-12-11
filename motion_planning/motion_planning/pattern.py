@@ -102,14 +102,13 @@ def resample(stroke, spacing, corner_angle_deg=30.0, closed=False):
         stroke = np.vstack((stroke, stroke[:1]))
 
     # Split the stroke at its corners -> then resample each piece again
-    breaks = np.concatenate(
-        ([0], corner_indices(stroke, corner_angle_deg), [len(stroke) - 1])
-    )
+    breaks = np.concatenate(([0], corner_indices(stroke, corner_angle_deg), [len(stroke) - 1]))
 
     # One section of the stroke between two corners (we cut at corners) = piece
     pieces = [stroke[:1]]
     for start, end in zip(breaks[:-1], breaks[1:]):
-        piece = _resample_piece(stroke[start:end + 1], spacing)
+        stop = end + 1
+        piece = _resample_piece(stroke[start:stop], spacing)
         # skip the first point (it ends the previous piece)
         pieces.append(piece[1:])
     points = np.vstack(pieces)
@@ -126,15 +125,15 @@ def _resample_piece(piece, spacing):
     :return: pts from the piece's first pt to its last
     """
     # Dist along the piece at each of its pts
-    distance = np.concatenate(
-        ([0.0], np.cumsum(np.linalg.norm(np.diff(piece, axis=0), axis=1)))
-    )
+    distance = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(piece, axis=0), axis=1))))
     # Round up, so gaps are never longer than spacing. The tiny 1e-9 keeps an exact fit
     count = max(1, int(np.ceil(distance[-1] / spacing - 1e-9)))
     targets = np.linspace(0.0, distance[-1], count + 1)
     x = np.interp(targets, distance, piece[:, 0])
     y = np.interp(targets, distance, piece[:, 1])
     return np.column_stack((x, y))
+
+
 # END CITATION [2a]
 
 
@@ -179,6 +178,8 @@ def split_at_gaps(points, max_gap):
     # A cut goes after every step that is too long
     cuts = np.nonzero(steps > max_gap)[0] + 1
     return np.split(points, cuts)
+
+
 # BEGIN CITATION [2c]
 
 
@@ -219,6 +220,8 @@ def order_points(points, max_gap):
 
         strokes.append(np.array(stroke))
     return strokes
+
+
 # END CITATION [2c]
 
 
@@ -259,8 +262,15 @@ def simplify(stroke, tolerance, closed=False):
     return simple.reshape(-1, 2).astype(float)
 
 
-def strokes_from_points(points, spacing, max_gap, simplify_tolerance,
-                        ordered=False, min_length=None, corner_angle_deg=30.0):
+def strokes_from_points(
+    points,
+    spacing,
+    max_gap,
+    simplify_tolerance,
+    ordered=False,
+    min_length=None,
+    corner_angle_deg=30.0,
+):
     """
     Turn raw line pts (for example from CV) into stitch ready strokes.
 
@@ -358,6 +368,8 @@ def northwestern_n(size, infill=0.0015):
 
     # Center at (0, 0), convert to meters, flip Y
     return (points - [256, 256]) * [scale, -scale]
+
+
 # End Citation [10c]
 
 
@@ -426,10 +438,12 @@ def place(stroke, center=(0.0, 0.0), rotation_deg=0.0):
     :return: new (N, 2) array; the input is not changed
     """
     angle = np.radians(rotation_deg)
-    rotation = np.array([
-        [np.cos(angle), -np.sin(angle)],
-        [np.sin(angle), np.cos(angle)],
-    ])
+    rotation = np.array(
+        [
+            [np.cos(angle), -np.sin(angle)],
+            [np.sin(angle), np.cos(angle)],
+        ]
+    )
     # Points are rows, so multiply by the transposed rot matrix
     return stroke @ rotation.T + np.asarray(center, dtype=float)
 
@@ -486,4 +500,6 @@ def contour_from_image(image, size, max_side_px=1000):
     low, high = points.min(axis=0), points.max(axis=0)
     points -= (low + high) / 2
     return points * (size / max(high - low)), True
+
+
 # END CITATION

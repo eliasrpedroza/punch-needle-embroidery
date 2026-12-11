@@ -136,16 +136,18 @@ class PlatformNode(Node):
         if ids is None or not all(t in ids.ravel() for t in TAG_IDS):
             return  # a tag is occluded in this frame: skip it instead of crashing
         detected = dict(zip(ids.ravel(), corners))
-        centers = np.array([
-            cv2.solvePnP(
-                obj,
-                detected[tag_id].reshape(4, 2),
-                self.camera_matrix,
-                self.distortion,
-                flags=cv2.SOLVEPNP_IPPE_SQUARE,
-            )[2].ravel()
-            for tag_id in TAG_IDS
-        ])
+        centers = np.array(
+            [
+                cv2.solvePnP(
+                    obj,
+                    detected[tag_id].reshape(4, 2),
+                    self.camera_matrix,
+                    self.distortion,
+                    flags=cv2.SOLVEPNP_IPPE_SQUARE,
+                )[2].ravel()
+                for tag_id in TAG_IDS
+            ]
+        )
 
         try:
             camera = self.buffer.lookup_transform(

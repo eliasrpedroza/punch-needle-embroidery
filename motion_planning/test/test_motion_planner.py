@@ -117,9 +117,7 @@ class TestMotionPlanner(unittest.TestCase):
         # until the controllers are up, joint_state_publisher sends placeholder joints, which
         # is a self-colliding pose, so wait for move_group to see the controller's joint states
         self.controller_js = None
-        self.node.create_subscription(
-            JointState, 'joint_states', self.controller_js_cb, 10
-        )
+        self.node.create_subscription(JointState, 'joint_states', self.controller_js_cb, 10)
         self.scene_client = self.node.create_client(GetPlanningScene, 'get_planning_scene')
         assert self.scene_client.wait_for_service(timeout_sec=10.0), 'no get_planning_scene'
         assert self.wait_for(self.move_group_ready, 30.0), 'move_group has no real robot state'

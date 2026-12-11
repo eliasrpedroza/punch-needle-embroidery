@@ -2,6 +2,7 @@
 
 import xml.etree.ElementTree as ET
 
+from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import Point
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import Quaternion
@@ -17,18 +18,18 @@ from moveit_msgs.msg import PlanningOptions
 from moveit_msgs.msg import PositionConstraint
 from moveit_msgs.msg import RobotTrajectory
 from moveit_msgs.srv import GetCartesianPath
+import numpy as np
 from rcl_interfaces.msg import ParameterType
 from rcl_interfaces.srv import GetParameters
 from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.node import Node
+from scipy.spatial.transform import Rotation
 from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import Header
-import numpy as np
-from scipy.spatial.transform import Rotation
-from ur_msgs.action import FollowJointTrajectoryUntil
-from action_msgs.msg import GoalStatus
 from std_srvs.srv import Trigger
+from ur_msgs.action import FollowJointTrajectoryUntil
+
 
 class MotionPlanner:
     """Wrap /move_action, /compute_cartesian_path and /execute_trajectory."""
@@ -78,12 +79,9 @@ class MotionPlanner:
         self.active_goal_handle = None
 
         self.stop_srv = node.create_service(
-            Trigger,
-            'stop',
-            self.stop_cb,
-            callback_group=MutuallyExclusiveCallbackGroup()
+            Trigger, 'stop', self.stop_cb, callback_group=MutuallyExclusiveCallbackGroup()
         )
-        #End Citation [7c]
+        # End Citation [7c]
 
         self._cartesian_client = node.create_client(
             GetCartesianPath,
@@ -101,12 +99,11 @@ class MotionPlanner:
         self.base_frame = base_frame
         self.ee_link = ee_link
         self.named_states_dict = None
-        self.tool_offsets = {'gripper': [0., 0., 0.]} # Citation [2c]
+        self.tool_offsets = {'gripper': [0.0, 0.0, 0.0]}  # Citation [2c]
 
     # Begin Citation [7c]
     async def stop_cb(self, request, response):
         """Request cancellation and prevent further motion."""
-
         self.stop_requested = True
 
         self.node.get_logger().warning('STOP REQUESTED')
@@ -130,13 +127,11 @@ class MotionPlanner:
 
     def check_stop(self):
         """Prevent further motion after stop is requested."""
-
         if self.stop_requested:
-            raise MotionStopped('Motion stopped by user')
+            raise RuntimeError('Motion stopped by user')
 
     async def run_action(self, client, goal):
         """Run an action while allowing cancellation."""
-
         self.check_stop()
 
         handle = await client.send_goal_async(goal)
@@ -160,12 +155,12 @@ class MotionPlanner:
 
         finally:
             self.active_goal_handle = None
+
     # End citation [7c]
 
     # Begin Citation [2c]
     def tool_to_ee(self, position, orientation, tool):
         """Convert desired tool position to end-effector position."""
-
         if tool not in self.tool_offsets:
             raise ValueError(f'Unknown tool: {tool}')
 
@@ -177,26 +172,16 @@ class MotionPlanner:
 
         offset = np.array(self.tool_offsets[tool])
 
-        R = Rotation.from_quat([
-            orientation.x,
-            orientation.y,
-            orientation.z,
-            orientation.w
-        ]).as_matrix()
+        R = Rotation.from_quat(
+            [orientation.x, orientation.y, orientation.z, orientation.w]
+        ).as_matrix()
 
-        tool_pos = np.array([
-            position.x,
-            position.y,
-            position.z
-        ])
+        tool_pos = np.array([position.x, position.y, position.z])
 
         ee_pos = tool_pos - R @ offset
 
-        return Point(
-            x=float(ee_pos[0]),
-            y=float(ee_pos[1]),
-            z=float(ee_pos[2])
-        )
+        return Point(x=float(ee_pos[0]), y=float(ee_pos[1]), z=float(ee_pos[2]))
+
     # End Citation [2c]
 
     async def _plan(
@@ -245,10 +230,7 @@ class MotionPlanner:
         #     raise RuntimeError('MoveGroup Goal rejected')
 
         # Citation [7c]
-        response = await self.run_action(
-            self._move_client,
-            goal_action
-        )
+        response = await self.run_action(self._move_client, goal_action)
 
         result = response.result
 
@@ -273,10 +255,7 @@ class MotionPlanner:
         # result = (await handle.get_result_async()).result
 
         # Citation [7c]
-        response = await self.run_action(
-            self._execute_client,
-            goal_action
-        )
+        response = await self.run_action(self._execute_client, goal_action)
 
         if response.status != GoalStatus.STATUS_SUCCEEDED:
             raise RuntimeError('Trajectory execution failed')
@@ -295,7 +274,6 @@ class MotionPlanner:
         until_type: int,
     ):
         """Execute trajectory until tool contact or trajectory completion."""
-
         if not self._contact_client.server_is_ready():
             raise RuntimeError('Trajectory until action server not ready')
 
@@ -309,16 +287,14 @@ class MotionPlanner:
         #     raise RuntimeError('Tool contact trajectory rejected')
 
         # response = await handle.get_result_async()
-        
+
         # Citation [7c]
-        response = await self.run_action(
-            self._contact_client,
-            goal
-        )
+        response = await self.run_action(self._contact_client, goal)
         if response.status != GoalStatus.STATUS_SUCCEEDED:
             raise RuntimeError('Tool contact trajectory failed')
 
         return response.result
+
     # End Citation [3c]
 
     async def plan_joint_goal(
@@ -382,11 +358,10 @@ class MotionPlanner:
             the robot's max capability
         :return: result of MoveGroup action, check error_code.val for success
         """
-
         constraints = Constraints()
 
         if position is not None:
-            position = self.tool_to_ee(position, orientation, tool) # Citation [2c]
+            position = self.tool_to_ee(position, orientation, tool)  # Citation [2c]
             constraints.position_constraints = [
                 PositionConstraint(
                     header=Header(frame_id=self.base_frame),
@@ -558,10 +533,8 @@ class MotionPlanner:
         # Convert tool waypoints to end-effector waypoints
         waypoints = [
             Pose(
-                position=self.tool_to_ee(
-                    wp.position, wp.orientation, tool
-                ),
-                orientation=wp.orientation
+                position=self.tool_to_ee(wp.position, wp.orientation, tool),
+                orientation=wp.orientation,
             )
             for wp in waypoints
         ]
@@ -636,7 +609,6 @@ class MotionPlanner:
         until_type: int = FollowJointTrajectoryUntil.Goal.TOOL_CONTACT,
     ):
         """Plan a Cartesian trajectory and execute until contact."""
-
         # 1. Plan trajectory without executing
         plan, _ = await self.plan_cartesian(
             waypoints,
@@ -662,4 +634,5 @@ class MotionPlanner:
             )
 
         return None
+
     # End Citation [3c]

@@ -3,10 +3,16 @@
 
 import math
 import time
-from typing import Any, Callable
+from typing import Any
+from typing import Callable
 
-from geometry_msgs.msg import Point32, PolygonStamped, Pose, PoseArray
-from motion_planning.pattern_node import line_marker, PatternNode, to_pose
+from geometry_msgs.msg import Point32
+from geometry_msgs.msg import PolygonStamped
+from geometry_msgs.msg import Pose
+from geometry_msgs.msg import PoseArray
+from motion_planning.pattern_node import line_marker
+from motion_planning.pattern_node import PatternNode
+from motion_planning.pattern_node import to_pose
 from motion_planning_interfaces.srv import GetSkeleton
 import numpy as np
 import pytest
@@ -16,7 +22,8 @@ import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy
+from rclpy.qos import QoSProfile
 
 STITCH_LENGTH = 0.004  # m, pattern_node's default stitch_length
 
@@ -39,8 +46,9 @@ def ros_nodes():
         rclpy.shutdown()
 
 
-def spin_until(executor: SingleThreadedExecutor, done: Callable[[], bool],
-               timeout: float = 3.0) -> bool:
+def spin_until(
+    executor: SingleThreadedExecutor, done: Callable[[], bool], timeout: float = 3.0
+) -> bool:
     """Spin until done() is true or the timeout passes; return done()."""
     end = time.monotonic() + timeout
     while not done() and time.monotonic() < end:
@@ -56,28 +64,34 @@ def listen(helper: Node) -> list[PoseArray]:
     return received
 
 
-def select(helper: Node, executor: SingleThreadedExecutor,
-           **values: Any) -> SetParametersResult:
+def select(helper: Node, executor: SingleThreadedExecutor, **values: Any) -> SetParametersResult:
     """Call select_pattern the way the GUI does and return its result."""
     client = helper.create_client(SetParametersAtomically, 'select_pattern')
     assert client.wait_for_service(timeout_sec=3.0)
     request = SetParametersAtomically.Request()
-    request.parameters = [Parameter(name, value=value).to_parameter_msg()
-                          for name, value in values.items()]
+    request.parameters = [
+        Parameter(name, value=value).to_parameter_msg() for name, value in values.items()
+    ]
     future = client.call_async(request)
     executor.spin_until_future_complete(future, timeout_sec=5.0)
     assert future.done()
     return future.result().result
 
 
-def give_bound(node: PatternNode, helper: Node, executor: SingleThreadedExecutor,
-               frame: str = 'platform', half: float = 0.08) -> None:
+def give_bound(
+    node: PatternNode,
+    helper: Node,
+    executor: SingleThreadedExecutor,
+    frame: str = 'platform',
+    half: float = 0.08,
+) -> None:
     """Publish a square fabric_bound (half side in m) until pattern_node has one."""
     publisher = helper.create_publisher(PolygonStamped, 'fabric_bound', 10)
     msg = PolygonStamped()
     msg.header.frame_id = frame
-    msg.polygon.points = [Point32(x=x, y=y) for x, y in
-                          ((-half, -half), (half, -half), (half, half), (-half, half))]
+    msg.polygon.points = [
+        Point32(x=x, y=y) for x, y in ((-half, -half), (half, -half), (half, half), (-half, half))
+    ]
     end = time.monotonic() + 3.0
     while node.bound is None and time.monotonic() < end:
         publisher.publish(msg)
@@ -149,8 +163,15 @@ def test_select_shape_sets_params_and_republishes(ros_nodes) -> None:
     node, helper, executor = ros_nodes
     received = listen(helper)
     assert spin_until(executor, lambda: len(received) > 0)
-    result = select(helper, executor, pattern='square', size=0.02, center_x=0.03,
-                    center_y=-0.01, rotation_deg=0.0)
+    result = select(
+        helper,
+        executor,
+        pattern='square',
+        size=0.02,
+        center_x=0.03,
+        center_y=-0.01,
+        rotation_deg=0.0,
+    )
     assert result.successful
     assert node.get_parameter('shape').value == 'square'
     assert list(node.get_parameter('center').value) == pytest.approx([0.03, -0.01])
@@ -211,8 +232,7 @@ def test_mouse_sketch_with_meeting_ends_is_a_loop(ros_nodes) -> None:
     received = listen(helper)
     assert spin_until(executor, lambda: len(received) > 0)
     mouse_x, mouse_y = mouse_circle()
-    assert select(helper, executor, pattern='mouse', mouse_x=mouse_x,
-                  mouse_y=mouse_y).successful
+    assert select(helper, executor, pattern='mouse', mouse_x=mouse_x, mouse_y=mouse_y).successful
     assert spin_until(executor, lambda: len(received) > 1)
     points = xy(received[-1])
     np.testing.assert_allclose(points[0], points[-1])
@@ -223,8 +243,7 @@ def test_bad_mouse_sketch_keeps_the_previous_one(ros_nodes) -> None:
     """A one-point sketch is refused and the stored sketch is the previous one."""
     node, helper, executor = ros_nodes
     mouse_x, mouse_y = mouse_circle()
-    assert select(helper, executor, pattern='mouse', mouse_x=mouse_x,
-                  mouse_y=mouse_y).successful
+    assert select(helper, executor, pattern='mouse', mouse_x=mouse_x, mouse_y=mouse_y).successful
     before = list(node.mouse)
     result = select(helper, executor, pattern='mouse', mouse_x=[0.0], mouse_y=[0.0])
     assert not result.successful
@@ -244,8 +263,9 @@ def skeleton_server(helper: Node, approved: bool) -> None:
     line = np.column_stack((np.linspace(-0.02, 0.02, 81), np.zeros(81)))
     shuffled = line[np.random.default_rng(0).permutation(len(line))]
 
-    def reply(_request: GetSkeleton.Request,
-              response: GetSkeleton.Response) -> GetSkeleton.Response:
+    def reply(
+        _request: GetSkeleton.Request, response: GetSkeleton.Response
+    ) -> GetSkeleton.Response:
         response.success = approved
         response.message = 'approved' if approved else 'rejected'
         if approved:
@@ -280,4 +300,6 @@ def test_rejected_drawing_changes_nothing(ros_nodes) -> None:
     assert not result.successful
     assert 'not approved' in result.reason
     assert node.get_parameter('shape').value == 'star'
+
+
 # END CITATION
