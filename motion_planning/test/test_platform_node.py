@@ -1,5 +1,6 @@
 """Unit and ROS-node tests for motion_planning/platform_node.py."""
 
+# BEGIN_CITATION [7b]
 import math
 from typing import Any
 
@@ -273,3 +274,4 @@ def test_detects_tags_and_publishes_pose_bound_and_topdown(ros_nodes) -> None:
     # Green spot at platform center lands at topdown image center (80, 80)
     assert top[80, 80, 1] > 200
     assert top[80, 80, 0] < 50
+# END_CITATION
