@@ -1,8 +1,9 @@
 # Code Reviewed by Claude
 """Unit tests for the pattern library, motion_planning/pattern.py."""
 
+import cv2
 from motion_planning.pattern import (
-    as_stroke, corner_indices, is_closed, make_shape, order_points, place,
+    as_stroke, contour_from_image, corner_indices, is_closed, make_shape, order_points, place,
     resample, SHAPE_NAMES, simplify, split_at_gaps, stroke_length,
     strokes_from_points, travel_directions
 )
@@ -341,3 +342,81 @@ def test_strokes_from_points_ordered_with_gap():
     strokes = strokes_from_points(points, spacing=0.005, max_gap=0.002,
                                   simplify_tolerance=0.0005, ordered=True)
     assert len(strokes) == 2
+
+
+# Below are tests for image mode
+def white_picture(height=200, width=200):
+    """Return a white BGR picture."""
+    return np.full((height, width, 3), 255, dtype=np.uint8)
+
+
+def test_contour_from_image_rectangle_size_and_center():
+    """A 100 x 60 px black box: larger side = size, centered, 5:3 like the box."""
+    picture = white_picture()
+    picture[40:100, 30:130] = 0
+    stroke, closed = contour_from_image(picture, 0.05)
+    assert closed
+    width, height = np.ptp(stroke, axis=0)
+    assert max(width, height) == pytest.approx(0.05)
+    assert width / height == pytest.approx(99 / 59)
+    np.testing.assert_allclose((stroke.min(axis=0) + stroke.max(axis=0)) / 2, 0.0, atol=1e-12)
+
+
+def test_contour_from_image_y_points_up():
+    """A triangle with its tip at the top of the picture has its tip at +y."""
+    picture = white_picture()
+    cv2.fillPoly(picture, [np.array([(100, 20), (40, 180), (160, 180)])], (0, 0, 0))
+    stroke, _ = contour_from_image(picture, 0.05)
+    tip = stroke[np.argmax(stroke[:, 1])]
+    assert abs(tip[0]) < 0.002
+
+
+
+def test_contour_from_image_keeps_biggest_shape():
+    """Of a big and a small blob, the outline is the big one's."""
+    picture = white_picture()
+    picture[20:120, 20:120] = 0
+    picture[150:170, 150:190] = 0
+    stroke, _ = contour_from_image(picture, 0.05)
+    width, height = np.ptp(stroke, axis=0)
+    assert width == pytest.approx(height)
+
+
+def test_contour_from_image_light_shape_on_dark():
+    """A white disk on black is traced as the disk, not the picture's border."""
+    picture = np.zeros((200, 200), dtype=np.uint8)
+    cv2.circle(picture, (100, 100), 50, 255, -1)
+    stroke, _ = contour_from_image(picture, 0.04)
+    radii = np.linalg.norm(stroke, axis=1)
+    assert radii.max() - radii.min() < 0.002
+
+
+def test_contour_from_image_transparent_picture():
+    """In a transparent picture the opaque part is the shape, whatever its color."""
+    picture = np.zeros((100, 100, 4), dtype=np.uint8)
+    picture[:, :, :3] = 255
+    picture[10:90, 30:70, 3] = 255
+    stroke, _ = contour_from_image(picture, 0.06)
+    width, height = np.ptp(stroke, axis=0)
+    assert height == pytest.approx(0.06)
+    assert width < height
+
+
+def test_contour_from_image_blank_picture():
+    """A picture with nothing on it is an error, and so is a bad size."""
+    with pytest.raises(ValueError):
+        contour_from_image(white_picture(), 0.05)
+    picture = white_picture()
+    picture[40:100, 30:130] = 0
+    with pytest.raises(ValueError):
+        contour_from_image(picture, 0.0)
+
+
+def test_contour_from_image_stitches_within_spacing():
+    """The traced outline can be stitched as a loop with no gap longer than the spacing."""
+    picture = white_picture()
+    cv2.fillPoly(picture, [np.array([(100, 20), (40, 180), (160, 180)])], (0, 0, 0))
+    stroke, closed = contour_from_image(picture, 0.05)
+    points = resample(as_stroke(stroke), 0.004, closed=closed)
+    loop = np.vstack((points, points[:1]))
+    assert np.all(gaps(loop) <= 0.004 + 1e-9)

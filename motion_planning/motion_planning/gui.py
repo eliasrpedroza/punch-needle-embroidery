@@ -13,14 +13,15 @@ stitch_node needs to stop moves on fabric contact.
 The fabric view on the right shows the platform frame in mm: the fabric, the margin a pattern
 must stay inside, a live preview of the shape being set up (red if it leaves the margin), the
 pattern pattern_node published, and every pattern stitched since the last Stop. In Mouse sketch
-mode you draw on it with the mouse.
+mode you draw on it with the mouse. In Image mode you pick a picture: the outline of its biggest
+shape is placed like a shape (size, rotation, center) and sent to pattern_node as a mouse sketch.
 
 CLIENTS:
     setup (std_srvs/srv/Empty): stitch_node calibrates the fabric height
     stitch_pattern (std_srvs/srv/Empty): stitch_node stitches the loaded pattern
     select_pattern (rcl_interfaces/srv/SetParametersAtomically): pattern_node builds and
         publishes a pattern: a shape (with size, center and rotation), the camera drawing,
-        or a mouse sketch
+        or a mouse sketch (Image mode sends its outline as one)
     /controller_manager/list_controllers (controller_manager_msgs/srv/ListControllers)
     /controller_manager/switch_controller (controller_manager_msgs/srv/SwitchController)
 
@@ -37,6 +38,7 @@ import signal
 import subprocess
 import threading
 import tkinter as tk
+from tkinter import filedialog
 from tkinter import font as tkfont
 from tkinter import messagebox
 from tkinter import scrolledtext
@@ -46,7 +48,10 @@ from controller_manager_msgs.srv import ListControllers
 from controller_manager_msgs.srv import SwitchController
 from geometry_msgs.msg import PolygonStamped
 from geometry_msgs.msg import PoseArray
-from motion_planning.pattern import as_stroke, make_shape, place, resample, SHAPE_NAMES
+import cv2
+from motion_planning.pattern import (
+    as_stroke, contour_from_image, make_shape, place, resample, SHAPE_NAMES, simplify
+)
 import numpy as np
 from rcl_interfaces.srv import SetParametersAtomically
 import rclpy
@@ -112,7 +117,10 @@ UI_FONTS = ('Lato', 'Nunito', 'Ubuntu Sans', 'Ubuntu', 'Cantarell', 'Noto Sans',
 MONO_FONTS = ('IBM Plex Mono', 'JetBrains Mono', 'Ubuntu Sans Mono', 'Ubuntu Mono',
               'DejaVu Sans Mono')
 STEPS = ('Launch', 'Contact sensing', 'Calibrate height', 'Load pattern', 'Stitch')
-MODES = (('shape', 'Shape'), ('drawing', 'Traced drawing'), ('mouse', 'Mouse sketch'))
+MODES = (('shape', 'Shape'), ('drawing', 'Traced drawing'), ('mouse', 'Mouse sketch'),
+         ('image', 'Image'))
+IMAGE_SIMPLIFY = 0.0003  # m, pixel staircases this small are dropped before sending an outline
+NODE_SIMPLIFY = 0.001  # m, pattern_node's simplify_tolerance, only for the preview
 
 
 def pick_font(root, names):
@@ -662,6 +670,8 @@ class StitchPanel:
         self.cy_mm = tk.StringVar(value='0')
         self.preview_note = tk.StringVar(value='')
         self._seen_version = -1
+        self.image_outline = None  # outline of the picked picture at size 1 m, (N, 2)
+        self.image_name = tk.StringVar(value='No image chosen.')
         self._preview_job = None  # pending debounced update_preview
         self._packed_mode = None  # mode whose panel is packed
         self._refresh_key = None  # inputs refresh() last applied
@@ -1027,18 +1037,33 @@ class StitchPanel:
                                             variable=self.shape)
         self.shape_mb['menu'] = self.shape_menu
         # opens on click (Menubutton default): a hover post() never closed by itself
-        self.shape_mb.grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
+        self.shape_mb.pack(anchor='w')
+
+        image = ttk.Frame(holder, style='Body.TFrame')
+        self.mode_panels['image'] = image
+        ttk.Label(image, style='Card.TLabel', justify='left', wraplength=430, text=(
+            'Pick a PNG or JPG of one dark shape on a light background, or a transparent PNG. '
+            'Its outline is stitched (not filled); Size is its larger side.')).pack(anchor='w')
+        row = ttk.Frame(image, style='Body.TFrame')
+        row.pack(fill='x', pady=(6, 0))
+        self.image_btn = ttk.Button(row, text='Choose image…', command=self.choose_image)
+        self.image_btn.pack(side='left')
+        ttk.Label(row, textvariable=self.image_name, style='Muted.TLabel').pack(
+            side='left', padx=(10, 0))
+
+        # size, rotation and center: shared by Shape and Image, shown under their panel
+        self.placement = ttk.Frame(body, style='Body.TFrame')
         self.shape_entries = []
         fields = (('Size (mm)', self.size_mm, 5, 150, 1),
                   ('Rotation (° CCW)', self.rot_deg, -180, 180, 5),
                   ('Center x (mm)', self.cx_mm, -80, 80, 1),
                   ('Center y (mm)', self.cy_mm, -80, 80, 1))
         for i, (label, var, low, high, step) in enumerate(fields):
-            ttk.Label(shape, text=label, style='Card.TLabel').grid(
-                row=1 + i // 2, column=2 * (i % 2), sticky='w', padx=(0, 10), pady=4)
-            spin = ttk.Spinbox(shape, textvariable=var, from_=low, to=high, increment=step,
-                               width=7)
-            spin.grid(row=1 + i // 2, column=2 * (i % 2) + 1, sticky='w', padx=(0, 22), pady=4)
+            ttk.Label(self.placement, text=label, style='Card.TLabel').grid(
+                row=i // 2, column=2 * (i % 2), sticky='w', padx=(0, 10), pady=4)
+            spin = ttk.Spinbox(self.placement, textvariable=var, from_=low, to=high,
+                               increment=step, width=7)
+            spin.grid(row=i // 2, column=2 * (i % 2) + 1, sticky='w', padx=(0, 22), pady=4)
             self.shape_entries.append(spin)
 
         drawing = ttk.Frame(holder, style='Body.TFrame')
@@ -1127,6 +1152,11 @@ class StitchPanel:
         """Recompute the shape preview and the note under the pattern controls."""
         mode = self.mode.get()
         self.shape_label.set(f'Shape: {self.shape.get().capitalize()}  ▾')
+        if mode != self._packed_mode:  # Shape and Image share the size/rotation/center fields
+            if mode in ('shape', 'image'):
+                self.placement.pack(fill='x', pady=(6, 0))
+            else:
+                self.placement.pack_forget()
         # BEGIN_CITATION [5b]
         if mode != self._packed_mode:
             for name, panel in self.mode_panels.items():
@@ -1154,6 +1184,19 @@ class StitchPanel:
                     points = np.vstack((points, points[:1]))
                 self.view.preview = points
                 note = self._fit_note(points)
+        elif mode == 'image':
+            points = self.image_points()
+            if self.image_outline is None:
+                note = 'Choose an image.'
+            elif points is None:
+                note = 'Enter numbers: size > 0 mm, rotation in degrees, center in mm.'
+            else:
+                # the same steps pattern_node takes with a mouse sketch
+                stitches = resample(simplify(as_stroke(points), NODE_SIMPLIFY, closed=True),
+                                    STITCH_LENGTH, corner_angle_deg=CORNER_ANGLE_DEG,
+                                    closed=True)
+                self.view.preview = np.vstack((stitches, stitches[:1]))
+                note = self._fit_note(self.view.preview)
         elif mode == 'mouse':
             if len(self.view.sketch) >= 2:
                 note = self._fit_note(np.array(self.view.sketch), sketch=True)
@@ -1174,6 +1217,46 @@ class StitchPanel:
             stitches = length / STITCH_LENGTH
             return f'Sketch: {length * 1000:.0f} mm long, about {stitches:.0f} stitches.'
         return f'Preview: {len(points)} stitches, fits on the fabric.'
+
+    def choose_image(self):
+        """Pick a picture and trace the outline of its biggest shape."""
+        path = filedialog.askopenfilename(
+            parent=self.root, title='Choose an image to outline',
+            filetypes=[('Images', '*.png *.jpg *.jpeg *.bmp'), ('All files', '*')])
+        if not path:
+            return
+        picture = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        try:
+            if picture is None:
+                raise ValueError('could not read it as an image')
+            self.image_outline, _ = contour_from_image(picture, 1.0)
+        except ValueError as error:
+            self.image_outline = None
+            self.image_name.set('No image chosen.')
+            self.status_bad = True
+            self.status.set(f'{os.path.basename(path)}: {error}')
+        else:
+            self.image_name.set(os.path.basename(path))
+            self.status_bad = False
+            self.status.set(f'Traced {os.path.basename(path)}: set its size and place, then '
+                            'Load.')
+        self._refresh_key = None
+        self.update_preview()
+
+    def image_points(self):
+        """
+        Place the traced outline with the size, rotation and center fields.
+
+        :return: (N, 2) closed outline in m (last point = first), or None if not ready
+        """
+        values = self.shape_values()
+        if self.image_outline is None or values is None:
+            return None
+        size, rot, cx, cy = values
+        points = place(self.image_outline * size, center=(cx, cy), rotation_deg=rot)
+        points = simplify(as_stroke(points), IMAGE_SIMPLIFY, closed=True)
+        # end on the start: pattern_node sees a loop when the sketch's ends meet
+        return np.vstack((points, points[:1]))
 
     def sketch_done(self):
         """Update the note and buttons when a mouse sketch ends."""
@@ -1280,6 +1363,15 @@ class StitchPanel:
             name = 'drawing'
             params = {'pattern': 'drawing'}
             message = 'Loading the camera drawing… approve it in the camera window (a / r).'
+        elif mode == 'image':
+            points = self.image_points()
+            if points is None:
+                return
+            name = 'image'
+            # pattern_node stitches it the same way as a mouse sketch: one ordered loop
+            params = {'pattern': 'mouse', 'mouse_x': [float(v) for v in points[:, 0]],
+                      'mouse_y': [float(v) for v in points[:, 1]]}
+            message = f'Loading the outline of {self.image_name.get()}…'
         else:
             if len(self.view.sketch) < 2:
                 return
@@ -1344,7 +1436,8 @@ class StitchPanel:
         controllers_up = running and self.ros.controllers_ready()
         mode = self.mode.get()
         ready = {'shape': self.shape_values() is not None, 'drawing': True,
-                 'mouse': len(self.view.sketch) >= 2}[mode]
+                 'mouse': len(self.view.sketch) >= 2,
+                 'image': self.image_points() is not None}[mode]
         # BEGIN_CITATION [5b]
         # restyling ~15 ttk widgets every poll is costly: skip when nothing changed
         key = (running, setup_up, select_up, stitch_up, self.busy, controllers_up, ready,
@@ -1365,7 +1458,7 @@ class StitchPanel:
         enable(self.contact_btn, controllers_up and idle)
         enable(self.load_btn, select_up and idle and ready)
         for widget in self.mode_btns + self.shape_entries + [self.clear_sketch_btn,
-                                                             self.shape_mb]:
+                                                             self.shape_mb, self.image_btn]:
             enable(widget, idle)
         enable(self.stitch_btn, stitch_up and idle and self.calibrated and bool(self.loaded))
         if not running:
