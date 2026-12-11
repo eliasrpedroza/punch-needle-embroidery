@@ -1,14 +1,30 @@
 """
 Publish the calibrated camera TFs, and re-calibrate camera2 from AprilTags on request.
 
-At startup it publishes the .calib files (easy_handeye2 format) in config/calib/ on /tf_static:
-  ur7e_wrist_d435i.calib: tool0 -> camera_link
-  ur7e_scene_d435i.calib: base_link -> camera2_link
+At startup it publishes the .calib files (easy_handeye2 format) in config/calib/ on /tf_static
+(``ur7e_wrist_d435i.calib`` for ``tool0 -> camera_link`` and ``ur7e_scene_d435i.calib`` for
+``base_link -> camera2_link``). When ``~/calibrate_scene`` is called with the arm at rest and
+AprilTags 2 and 3 visible to both cameras, the 8 tag corners measured by the wrist camera (in
+``base_link``) and by camera2 (in its optical frame) give ``base_link -> camera2_link`` by a
+Kabsch fit; if the residual is small, the new TF is published and written to ``config/calib/``.
 
-Service ~/calibrate_scene (std_srvs/Trigger), arm at rest, tags 2 and 3 seen by BOTH cameras:
-the 8 tag corners measured by the wrist camera (in base_link) and by camera2 (in its optical
-frame) give base_link -> camera2_link by a Kabsch fit. If the residual is small, the new TF is
-published right away and written to the source config/calib/ (git diff, commit, rebuild).
+PUBLISHERS:
+    /tf_static (tf2_msgs/msg/TFMessage): Static transforms ``tool0 -> camera_link`` and
+        ``base_link -> camera2_link`` via StaticTransformBroadcaster.
+
+SUBSCRIBERS:
+    /camera/camera/color/image_raw (sensor_msgs/msg/Image): Wrist camera color images.
+    /camera/camera/color/camera_info (sensor_msgs/msg/CameraInfo): Wrist camera intrinsics.
+    /camera/camera2/color/image_raw (sensor_msgs/msg/Image): Scene camera color images.
+    /camera/camera2/color/camera_info (sensor_msgs/msg/CameraInfo): Scene camera intrinsics.
+
+SERVICES:
+    ~/calibrate_scene (std_srvs/srv/Trigger): Re-fit ``base_link -> camera2_link`` from
+        AprilTags 2 and 3, republish ``/tf_static``, and save ``ur7e_scene_d435i.calib``.
+
+ROS PARAMETERS:
+    use_wrist_tf (bool): Publish ``tool0 -> camera_link`` on startup (default True).
+    use_scene_tf (bool): Publish ``base_link -> camera2_link`` on startup (default True).
 """
 
 # BEGIN_CITATION [1b]
