@@ -42,3 +42,9 @@ Shengyang Wang (Simon)
      - motion_planning/gui.py: two-layer FabricView redraw, incremental sketch drag,
        debounced preview, _rounded() center enlargement + size constraint, click-only
        Shape menu, and _scroll_column() scrollable left column.
+
+[6b] Gemini 4 Hydrogen (High), Google DeepMind, via Antigravity CLI. Used On: 12/11/2026.
+     Edited with AI Transcript: ai_citations/readme_system_architecture_mermaid.txt
+     Generated and reshaped the System Architecture Mermaid diagram and assisted with
+     rewriting README.md (Overview, Quickstart, Launch Files, Nodes & Libraries, and
+     System Architecture).

@@ -101,6 +101,7 @@ ros2 launch motion_planning stitch.launch.xml demo:=true
 
 ## System Architecture
 
+<!-- BEGIN_CITATION [6b] -->
 ```mermaid
 flowchart TD
     subgraph Perception["Perception & Calibration"]
@@ -129,6 +130,7 @@ flowchart TD
     PAT -->|"pattern (PoseArray)"| STITCH
     GUI -->|"/setup & /stitch_pattern"| STITCH
 ```
+<!-- END_CITATION -->
 
 1. **Calibration & Platform Tracking (`cam_calib_node`, `platform_node`)**:
    `cam_calib_node` publishes static camera extrinsics on `/tf_static` and provides
