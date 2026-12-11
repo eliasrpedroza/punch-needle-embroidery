@@ -85,7 +85,7 @@ class TestMotionPlanner(unittest.TestCase):
         # self.mpi = MotionPlanningInterface(self.node)
         self.node = rclpy.create_node('test_motion_planner_node')
 
-        # Declare scene parameters for the test (as in config/scene_setting.yaml)
+        # Declare scene parameters for the test
         self.node.declare_parameters(
             namespace='',
             parameters=[

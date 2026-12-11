@@ -42,7 +42,7 @@ class PlanningScene:
         self.ee_frame = ee_frame
         self.finger_links = list(finger_links)
 
-        # Box parameters, declared by the user's node (see pick_node)
+        # Box parameters, declared by the calling node
         self.obstacle_pos = self.node.get_parameter('obstacle.position').value
         self.obstacle_size = self.node.get_parameter('obstacle.size').value
         self.object_pos = self.node.get_parameter('object.position').value
