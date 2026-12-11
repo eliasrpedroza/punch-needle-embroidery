@@ -434,6 +434,8 @@ class FabricView(tk.Canvas):
         self.sketch = []  # mouse sketch pts, m
         self.sketch_on = False  # True in Mouse sketch mode
         self._drawing = False
+        self._fr = None  # frame cached during one redraw, so to_px skips the winfo_* calls
+        self._bg_key = None  # (width, height, bound) the static layer was drawn for
         self.bind('<Configure>', lambda _e: self.redraw())
         self.bind('<Motion>', self._hover)
         self.bind('<Leave>', lambda _e: self.on_hover(None))
@@ -445,6 +447,8 @@ class FabricView(tk.Canvas):
 
     def _frame(self):
         """Return (scale px per m, x px of the origin, y px of the origin)."""
+        if self._fr is not None:
+            return self._fr
         x_min, x_max, y_min, y_max = self.bound
         half = max(x_max - x_min, y_max - y_min) / 2 + 0.012  # show a little table around
         size = max(min(self.winfo_width(), self.winfo_height()) - 20, 50)
@@ -477,11 +481,34 @@ class FabricView(tk.Canvas):
     # ---- drawing -----------------------------------------------------------------------
 
     def redraw(self):
-        """Draw everything again."""
-        self.delete('all')
-        if self.winfo_width() < 10:
+        """
+        Draw the view again.
+
+        The fabric, weave, grid and axes (a few hundred items) only change with the window size
+        or the fabric bound, so they are rebuilt only then; otherwise just the patterns are.
+        """
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 10:
+            self.delete('all')
+            self._bg_key = None
             return
-        scale, _, _ = self._frame()
+        self._fr = None
+        self._fr = self._frame()
+        try:
+            key = (width, height, tuple(self.bound))
+            if key != self._bg_key:
+                self.delete('all')
+                self._draw_background()
+                self._bg_key = key
+            else:
+                self.delete('dyn')
+            self._draw_patterns()
+            self.tag_raise('corner')
+        finally:
+            self._fr = None
+
+    def _draw_background(self):
+        """Draw the static layer: fabric, weave, grid, axes, margin and the rounded corners."""
         x_min, x_max, y_min, y_max = self.bound
 
         # fabric with a light weave every 2 mm
@@ -523,38 +550,46 @@ class FabricView(tk.Canvas):
         m = EDGE_MARGIN
         self.create_rectangle(*self.to_px([(x_min + m, y_max - m), (x_max - m, y_min + m)]),
                               outline=COLORS['margin'], dash=(2, 4))
+        w, h, r = self.winfo_width(), self.winfo_height(), self.CORNER
+        for image, (x, y) in zip(self.corners, ((0, 0), (w - r, 0), (0, h - r), (w - r, h - r))):
+            self.create_image(x, y, image=image, anchor='nw', tags='corner')
 
+    def _draw_patterns(self):
+        """Draw the dynamic layer (tag 'dyn'): stitched, loaded, preview and sketch."""
+        scale = self._frame()[0]
         for done in self.history:
             self._stitches(done, COLORS['pink'], scale)
         if self.loaded is not None and len(self.loaded) >= 2:
             self._stitches(self.loaded, COLORS['blue'], scale)
             x, y = self.to_px(self.loaded[:1])
-            self.create_oval(x - 6, y - 6, x + 6, y + 6, outline=COLORS['green'], width=2)
+            self.create_oval(x - 6, y - 6, x + 6, y + 6, outline=COLORS['green'], width=2,
+                             tags='dyn')
             self.create_text(x + 9, y - 7, text='start', anchor='sw', fill=COLORS['green'],
-                             font=(self.family, 8, 'bold'))
+                             font=(self.family, 8, 'bold'), tags='dyn')
         if self.preview is not None and len(self.preview) >= 2:
             bad = outside_by(self.preview, self.bound, EDGE_MARGIN) > 0
             self.create_line(*self.to_px(self.preview), fill=COLORS['red' if bad else 'orange'],
-                             width=2, dash=(6, 4))
+                             width=2, dash=(6, 4), tags='dyn')
         if len(self.sketch) >= 2:
-            bad = outside_by(np.array(self.sketch), self.bound, EDGE_MARGIN) > 0
-            self.create_line(*self.to_px(self.sketch), fill=COLORS['red' if bad else 'sketch'],
-                             width=2, smooth=True)
+            self.create_line(*self.to_px(self.sketch), fill=self._sketch_color(),
+                             width=2, smooth=True, tags=('dyn', 'sketch'))
         if self.sketch_on and not self.sketch:
             self.create_text(self.winfo_width() / 2, 14, fill=COLORS['ink'],
                              text='Click and drag on the fabric to sketch one continuous line',
-                             font=(self.family, 9, 'italic'))
-        w, h, r = self.winfo_width(), self.winfo_height(), self.CORNER
-        for image, (x, y) in zip(self.corners, ((0, 0), (w - r, 0), (0, h - r), (w - r, h - r))):
-            self.create_image(x, y, image=image, anchor='nw')
+                             font=(self.family, 9, 'italic'), tags='dyn')
+
+    def _sketch_color(self):
+        bad = outside_by(np.array(self.sketch), self.bound, EDGE_MARGIN) > 0
+        return COLORS['red' if bad else 'sketch']
 
     def _stitches(self, points, color, scale):
         """Draw a pattern as its thread line with a small dot at every needle hole."""
         xy = self.to_px(points)
-        self.create_line(*xy, fill=color, width=1.5, joinstyle='round')
+        self.create_line(*xy, fill=color, width=1.5, joinstyle='round', tags='dyn')
         r = min(max(1.5, 0.0006 * scale), 3.0)
         for x, y in np.asarray(xy).reshape(-1, 2):
-            self.create_oval(x - r, y - r, x + r, y + r, fill=color, outline=COLORS['fabric'])
+            self.create_oval(x - r, y - r, x + r, y + r, fill=color, outline=COLORS['fabric'],
+                             tags='dyn')
 
     # ---- mouse -------------------------------------------------------------------------
 
@@ -578,7 +613,12 @@ class FabricView(tk.Canvas):
         last = self.sketch[-1]
         if np.hypot(point[0] - last[0], point[1] - last[1]) >= SKETCH_STEP:
             self.sketch.append(point)
-            self.redraw()
+            line = self.find_withtag('sketch')
+            if line:  # just move the existing line: a full redraw per mouse event lags
+                self.coords(line[0], *self.to_px(self.sketch))
+                self.itemconfigure(line[0], fill=self._sketch_color())
+            else:
+                self.redraw()
 
     def _release(self, _event):
         if self._drawing:
@@ -614,6 +654,9 @@ class StitchPanel:
         self.cy_mm = tk.StringVar(value='0')
         self.preview_note = tk.StringVar(value='')
         self._seen_version = -1
+        self._preview_job = None  # pending debounced update_preview
+        self._packed_mode = None  # mode whose panel is packed
+        self._refresh_key = None  # inputs refresh() last applied
 
         self.status_bad = False  # the last service call failed
         header_family = pick_font(root, UI_FONTS)
@@ -647,8 +690,7 @@ class StitchPanel:
         top.columnconfigure(0, weight=0, minsize=480)  # fixed, so modes don't shift it
         top.columnconfigure(1, weight=1)
         top.rowconfigure(0, weight=1)
-        left = ttk.Frame(top)
-        left.grid(row=0, column=0, sticky='nsew', padx=(0, 14))
+        left = self._scroll_column(top)
         right = ttk.Frame(top, style='Card.TFrame', padding=(18, 14))
         right.grid(row=0, column=1, sticky='nsew')
 
@@ -670,7 +712,7 @@ class StitchPanel:
         self.log.pack(fill='both', expand=True, pady=(8, 0))
 
         for var in (self.shape, self.size_mm, self.rot_deg, self.cx_mm, self.cy_mm, self.mode):
-            var.trace_add('write', lambda *_: self.update_preview())
+            var.trace_add('write', lambda *_: self._schedule_preview())
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.update_preview()
         self.refresh()
@@ -688,10 +730,12 @@ class StitchPanel:
         :param outer: color of whatever the element sits on
         :param looks: [(states, fill, border), ...], the first one with states () is normal
         :param radius: corner radius in px
-        :param size: image side in px, default 2 * radius + 6
+        :param size: image side in px, default 2 * (radius + 2) + 64
         :param padding: room kept clear inside the element, in px
         """
-        side = size or 2 * radius + 6
+        # ttk fills the middle by tiling the image's center, so keep that center large: with
+        # a 2 px center every repaint of a card or button drew hundreds of tiny tiles
+        side = size or 2 * (radius + 2) + 64
         images = []
         for states, fill, border in looks:
             image = photo(self.root, rounded_rgb(side, side, radius, fill, border, outer))
@@ -699,7 +743,9 @@ class StitchPanel:
             images.append((states, image))
         style.element_create(name, 'image', images[0][1],
                              *[(*states, image) for states, image in images[1:]],
-                             border=radius + 2, padding=padding, sticky='nsew')
+                             border=radius + 2, padding=padding, sticky='nsew',
+                             # min size as before: the large image is only for fast tiling
+                             width=size or 2 * radius + 6, height=size or 2 * radius + 6)
 
     def _style(self, root):
         """Cream page, white cards, cream buttons, a soft purple one for the next step."""
@@ -834,6 +880,59 @@ class StitchPanel:
             style.configure(f'Step{name}.TLabel', foreground=text, padding=(12, 4),
                             font=(mono, 9))
 
+    def _scroll_column(self, parent):
+        """
+        Make the left column: it scrolls when the window is too short for all of its cards.
+
+        :param parent: frame with the column in grid (row 0, column 0)
+        :return: the frame to pack the cards into
+        """
+        holder = ttk.Frame(parent)
+        holder.grid(row=0, column=0, sticky='nsew', padx=(0, 14))
+        holder.rowconfigure(0, weight=1)
+        holder.columnconfigure(0, weight=1)
+        canvas = tk.Canvas(holder, bg=COLORS['bg'], highlightthickness=0, bd=0)
+        canvas.grid(row=0, column=0, sticky='nsew')
+        bar = ttk.Scrollbar(holder, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        inner = ttk.Frame(canvas)
+        window = canvas.create_window(0, 0, window=inner, anchor='nw')
+
+        def fit(_event=None):
+            # at least the visible height, so the Pattern card still expands into spare room
+            # as wide as the cards want to be (the canvas does not size itself to its content)
+            if int(canvas.cget('width')) != inner.winfo_reqwidth():
+                canvas.configure(width=inner.winfo_reqwidth())
+            need, have = inner.winfo_reqheight(), canvas.winfo_height()
+            height = max(need, have)
+            canvas.itemconfigure(window, width=canvas.winfo_width(), height=height)
+            canvas.configure(scrollregion=(0, 0, canvas.winfo_width(), height))
+            if need > have + 1:
+                bar.grid(row=0, column=1, sticky='ns', padx=(4, 0))
+            else:
+                bar.grid_remove()
+                canvas.yview_moveto(0)
+
+        def wheel(event):
+            if bar.winfo_ismapped():
+                step = -1 if getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0 else 1
+                canvas.yview_scroll(step * 2, 'units')
+
+        def on_enter(_event):
+            for seq in ('<Button-4>', '<Button-5>', '<MouseWheel>'):
+                canvas.bind_all(seq, wheel)
+
+        def on_leave(_event):
+            for seq in ('<Button-4>', '<Button-5>', '<MouseWheel>'):
+                canvas.unbind_all(seq)
+
+        canvas.bind('<Configure>', fit)
+        holder.bind('<Enter>', on_enter)
+        holder.bind('<Leave>', on_leave)
+        # call when a card changes height; refit again once Tk has recomputed the sizes
+        self.fit_left = lambda: (self.root.after_idle(fit), self.root.after(60, fit))
+        return inner
+
     def _card(self, parent, title, family, expand=False):
         """Make a rounded card with a small title; return its body frame."""
         card = ttk.Frame(parent, style='Card.TFrame', padding=(18, 12))
@@ -913,7 +1012,7 @@ class StitchPanel:
             self.shape_menu.add_radiobutton(label=name.capitalize(), value=name,
                                             variable=self.shape)
         self.shape_mb['menu'] = self.shape_menu
-        self.shape_mb.bind('<Enter>', self._hover_menu)  # opens on hover, not only on click
+        # opens on click (Menubutton default): a hover post() never closed by itself
         self.shape_mb.grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 6))
         self.shape_entries = []
         fields = (('Size (mm)', self.size_mm, 5, 150, 1),
@@ -930,14 +1029,14 @@ class StitchPanel:
 
         drawing = ttk.Frame(holder, style='Body.TFrame')
         self.mode_panels['drawing'] = drawing
-        ttk.Label(drawing, style='Card.TLabel', justify='left', wraplength=370, text=(
+        ttk.Label(drawing, style='Card.TLabel', justify='left', wraplength=430, text=(
             'Draw ONE continuous line with a sharpie inside the dashed margin, park the arm out '
             'of the scene camera\'s view, then Load. Approve it in the camera window with "a" '
             '(reject with "r"). The stitches land where you drew.')).pack(anchor='w')
 
         mouse = ttk.Frame(holder, style='Body.TFrame')
         self.mode_panels['mouse'] = mouse
-        ttk.Label(mouse, style='Card.TLabel', justify='left', wraplength=370, text=(
+        ttk.Label(mouse, style='Card.TLabel', justify='left', wraplength=430, text=(
             'Click and drag on the fabric view to sketch one continuous line. Ends that meet '
             'close into a loop. Drawing again starts over.')).pack(anchor='w')
         self.clear_sketch_btn = ttk.Button(mouse, text='Clear sketch', command=self.clear_sketch)
@@ -947,7 +1046,7 @@ class StitchPanel:
         self.load_btn = ttk.Button(body, text='4  Load pattern', command=self.load_pattern)
         self.load_btn.pack(side='bottom', anchor='w', pady=(8, 0))
         ttk.Label(body, textvariable=self.preview_note, style='Muted.TLabel',
-                  wraplength=370).pack(side='bottom', anchor='w', pady=(8, 0))
+                  wraplength=430).pack(side='bottom', anchor='w', pady=(8, 0))
 
     def _stitch_card(self, parent, family):
         body = self._card(parent, 'Stitch', family)
@@ -978,13 +1077,6 @@ class StitchPanel:
         self.clear_btn = ttk.Button(legend, text='Clear stitched', command=self.clear_history)
         self.clear_btn.pack(side='right')
 
-    def _hover_menu(self, _event):
-        """Open the shape menu under its button when the pointer moves onto it."""
-        if self.shape_mb.instate(['disabled']):
-            return
-        self.shape_menu.post(self.shape_mb.winfo_rootx(),
-                             self.shape_mb.winfo_rooty() + self.shape_mb.winfo_height())
-
     def _show_cursor(self, xy):
         self.cursor.set('' if xy is None else f'cursor  x {xy[0]:.1f} mm,  y {xy[1]:.1f} mm')
 
@@ -1005,15 +1097,28 @@ class StitchPanel:
             return None
         return size / 1000, rot, cx / 1000, cy / 1000
 
+    def _schedule_preview(self):
+        """Update the preview shortly after the last edit, not on every keystroke."""
+        if self._preview_job is not None:
+            self.root.after_cancel(self._preview_job)
+        self._preview_job = self.root.after(120, self._run_preview)
+
+    def _run_preview(self):
+        self._preview_job = None
+        self.update_preview()
+
     def update_preview(self):
         """Recompute the shape preview and the note under the pattern controls."""
         mode = self.mode.get()
         self.shape_label.set(f'Shape: {self.shape.get().capitalize()}  ▾')
-        for name, panel in self.mode_panels.items():
-            if name == mode:
-                panel.pack(fill='x')
-            else:
-                panel.pack_forget()
+        if mode != self._packed_mode:
+            for name, panel in self.mode_panels.items():
+                if name == mode:
+                    panel.pack(fill='x')
+                else:
+                    panel.pack_forget()
+            self._packed_mode = mode
+            self.fit_left()
         self.view.sketch_on = mode == 'mouse'
         self.view.preview = None
         note = ''
@@ -1218,6 +1323,16 @@ class StitchPanel:
         select_up = running and self.ros.select.service_is_ready()
         stitch_up = running and self.ros.stitch.service_is_ready()
         idle = self.busy is None
+        controllers_up = running and self.ros.controllers_ready()
+        mode = self.mode.get()
+        ready = {'shape': self.shape_values() is not None, 'drawing': True,
+                 'mouse': len(self.view.sketch) >= 2}[mode]
+        # restyling ~15 ttk widgets every poll is costly: skip when nothing changed
+        key = (running, setup_up, select_up, stitch_up, self.busy, controllers_up, ready,
+               self.calibrated, self.loaded, self.contact, self.stitched, self.status_bad)
+        if key == self._refresh_key:
+            return
+        self._refresh_key = key
 
         def enable(widget, on):
             widget.state(['!disabled'] if on else ['disabled'])
@@ -1227,10 +1342,7 @@ class StitchPanel:
         enable(self.foxglove_box, not running)
         enable(self.stop_btn, running)
         enable(self.setup_btn, setup_up and idle)
-        enable(self.contact_btn, running and self.ros.controllers_ready() and idle)
-        mode = self.mode.get()
-        ready = {'shape': self.shape_values() is not None, 'drawing': True,
-                 'mouse': len(self.view.sketch) >= 2}[mode]
+        enable(self.contact_btn, controllers_up and idle)
         enable(self.load_btn, select_up and idle and ready)
         for widget in self.mode_btns + self.shape_entries + [self.clear_sketch_btn,
                                                              self.shape_mb]:

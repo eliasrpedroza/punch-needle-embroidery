@@ -124,7 +124,13 @@ class Stitch(Node):
     async def settle(self, seconds):
         """Wait without blocking the executor, so TF and joint states keep updating."""
         done = Future()
-        timer = self.create_timer(seconds, lambda: done.done() or done.set_result(None))
+        # Own callback group: the calling service callback holds the default group until it
+        # returns, so a timer in that group would never fire (deadlock).
+        timer = self.create_timer(
+            seconds,
+            lambda: done.done() or done.set_result(None),
+            callback_group=MutuallyExclusiveCallbackGroup(),
+        )
         await done
         self.destroy_timer(timer)
 
