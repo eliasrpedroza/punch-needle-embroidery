@@ -198,7 +198,8 @@ class PlatformNode(Node):
         T_base_platform[:3, 3] = center
         T_cam_platform = np.linalg.inv(T_base_cam) @ T_base_platform
 
-        fabric_offset = -0.009
+        # Fabric plane 7 mm below the AprilTag plane (laser rangefinder measurement)
+        fabric_offset = -0.007
         side = self.get_parameter('fabric_side').value
         res = self.get_parameter('topdown_res').value
         Rm, t = T_cam_platform[:3, :3], T_cam_platform[:3, 3]
