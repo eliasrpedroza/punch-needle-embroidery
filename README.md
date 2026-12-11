@@ -5,6 +5,13 @@ ME450 Final Project — Group 4 (Dream Team).
 ## Authors
 Phillip Crumm, Shengyang (Simon) Wang, Oliver Sterling-Angus, Elias Pedroza
 
+## Demo Video
+### Video #1
+https://github.com/user-attachments/assets/79a8d280-a0fd-4b86-be24-d2e990b18472
+
+### Video #2
+https://github.com/user-attachments/assets/65397291-21bd-4605-90c3-87f7aa6fb1d0
+
 ## Overview
 An autonomous punch-needle embroidery system for the UR7e robot arm. The system localizes a
 movable fabric hoop in real time, probes the fabric surface, and stitches user-selected shapes,
@@ -148,13 +155,6 @@ flowchart TD
    contact-force probing using `tool_contact_controller` and `FollowJointTrajectoryUntil` to
    measure the fabric plane height, then executes each stitch in `/stitch_pattern` with controlled
    plunge, lift, and wrist-unwinding checks.
-
-## Demo Video
-### Video #1
-https://github.com/user-attachments/assets/79a8d280-a0fd-4b86-be24-d2e990b18472
-
-### Video #2
-https://github.com/user-attachments/assets/65397291-21bd-4605-90c3-87f7aa6fb1d0
 
 ## Git
 Follow the [Simple Git Workflow](https://nu-msr.github.io/hackathon/git_intro.html#simple-git-workflow).
