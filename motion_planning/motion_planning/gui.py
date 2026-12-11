@@ -1,3 +1,4 @@
+# ChatGPT made this GUI [9c]
 """
 Operator window that runs stitch.launch.xml and drives the stitching nodes.
 

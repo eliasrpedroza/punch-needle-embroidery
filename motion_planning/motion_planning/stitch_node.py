@@ -1,4 +1,4 @@
-# ChatGPT Reviewed this code [1d]
+# ChatGPT Reviewed this code [4c]
 from geometry_msgs.msg import Point
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import Quaternion
@@ -120,7 +120,7 @@ class Stitch(Node):
 
     # TF Helper Functions -----------------------------
 
-    # Begin Citation [1a]
+    # Begin Citation [1c]
     async def settle(self, seconds):
         """Wait without blocking the executor, so TF and joint states keep updating."""
         done = Future()
@@ -166,7 +166,7 @@ class Stitch(Node):
         ]).as_matrix()
 
         return T
-    # End Citation [1a]
+    # End Citation [1c]
 
     def get_needleTF(self):
         T_world_gripper = self.lookup_T('world', 'gripper_tcp')
@@ -187,15 +187,15 @@ class Stitch(Node):
 
     # CB and Helpers -----------------------------------------------
 
-    # Begin Citation [1f]
+    # Begin Citation [6c]
     def joint_state_cb(self, msg):
         self.joint_positions.update(zip(msg.name, msg.position)
     )
-    # End Citation [1f]
+    # End Citation [6c]
 
     def pattern_cb(self, msg):
         self.pattern_traj = msg
-        # # Begin Citation [1h]
+        # # Begin Citation [8c]
         # T = self.T_world_frameedge
         # trajectory = []
 
@@ -234,7 +234,7 @@ class Stitch(Node):
         #         float(p_world[1]),
         #         float(th)
         #     ))
-        # # End citation [1h]
+        # # End citation [8c]
 
 
     async def stitch(self, x, y, th, end=False):
@@ -285,7 +285,7 @@ class Stitch(Node):
 
             # 1. Reorient needle --------------------------------------------------
 
-            # Begin Citation [1f]
+            # Begin Citation [6c]
             joint_goal = {j: self.joint_positions[j] for j in UR_JOINTS}
             wrist = joint_goal['wrist_3_joint']
             new_wrist = self.wrist_unwinding(wrist)
@@ -306,7 +306,7 @@ class Stitch(Node):
                 joint_goal['wrist_3_joint'] = self.wrist_unwinding(joint_goal['wrist_3_joint'])
 
                 await self.planner.plan_joint_goal(joint_goal,execute=True)
-            #End Citatio [1f]
+            #End Citatio [6c]
 
             quat = Rotation.from_euler('xyz', [180, 0, th], degrees=True).as_quat()
             new_orientation = Quaternion(x=float(quat[0]), y=float(quat[1]),z=float(quat[2]),w=float(quat[3]))
@@ -350,18 +350,10 @@ class Stitch(Node):
 
         return
 
-    async def fabric_z_calibration(self): # Citation [1e]
+    async def fabric_z_calibration(self): # Citation [5c]
 
         self.fabric_calibrated = False
         self.fabric_z = None
-
-        # # TODO: Temporary stitch origin until CV is implemented
-        # self.T_world_stitchorigin = np.array([
-        #     [1., 0., 0., 0.032794],
-        #     [0., 1., 0., 0.363868],
-        #     [0., 0., 1., 0.184945],
-        #     [0., 0., 0., 1.]
-        # ])
 
         try:
             self.T_world_frameedge = self.lookup_T('world', 'platform')
@@ -521,7 +513,7 @@ class Stitch(Node):
 
         return response
 
-    # Begin Citation [1f]
+    # Begin Citation [6c]
     def wrist_unwinding(self, wrist):
 
         limit = 2 * np.pi
@@ -536,7 +528,7 @@ class Stitch(Node):
         else:
             return wrist
 
-    # End citation [1f]
+    # End citation [6c]
 
     async def stitch_pattern_cb(self, request, response):
 

@@ -302,6 +302,7 @@ def strokes_from_points(points, spacing, max_gap, simplify_tolerance,
 SHAPE_NAMES = ('line', 'circle', 'square', 'star', 'heart', 'northwestern_n')
 
 
+# Begin Citation [10c]
 def northwestern_n(size, infill=0.0015):
     """
     Generate a continuous filled Northwestern N pattern.
@@ -357,6 +358,7 @@ def northwestern_n(size, infill=0.0015):
 
     # Center at (0, 0), convert to meters, flip Y
     return (points - [256, 256]) * [scale, -scale]
+# End Citation [10c]
 
 
 def make_shape(name, size):

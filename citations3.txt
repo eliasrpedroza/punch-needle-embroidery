@@ -56,3 +56,52 @@ Shengyang Wang (Simon)
      verification of platform_pose, fabric_bound, and fabric_topdown.
      - Files written by AI (reviewed by me):
        motion_planning/test/test_platform_node.py
+
+
+Oliver Sterling-Angus
+
+[1c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to write the TF helper functions in stitch_node.py.
+     
+[2c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to let motion_planner.py plan paths for a tool (e.g. the needle) as the end
+     effector: added the tool_offsets table and tool_to_ee(), which converts a desired
+     tool position into an end-effector position, and applied it to Cartesian waypoints.
+
+[3c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to add the FollowJointTrajectoryUntil action client to motion_planner.py, with
+     exec_until_contact() and plan_until_contact(), so a Cartesian move stops when the
+     tool contacts the fabric.
+
+[4c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to review stitch_node.py for mistakes.
+
+[5c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to update fabric_z_calibration() in stitch_node.py to probe four points in a
+     square around the stitch origin, moving down until contact at each, to measure the
+     fabric height.
+
+[6c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to track the robot's joint positions (joint_state_cb()) and add
+     wrist_unwinding(), which detects when wrist_3_joint is within 30 degrees of its
+     limit; stitch() then retracts and rotates the wrist a full turn back before
+     continuing.
+
+[7c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to add the stop service to motion_planner.py: stop_cb() cancels the active
+     goal and latches a stop flag, and run_action() sends every action goal so it can
+     be cancelled and blocks further motion once stop is requested.
+
+[8c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to convert the trajectory from pattern_node from the platform frame into the
+     world frame in stitch_node.py's pattern_cb(), including converting each pose's
+     direction of travel into a needle heading.
+
+[9c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to make the operator GUI (gui.py), which starts and stops stitch.launch.xml,
+     calls stitch_node's services, loads patterns into pattern_node, and shows the
+     fabric and pattern preview.
+
+[10c] ChatGpt. OpenAI. Used on 12/10/26.
+     Used to make northwestern_n() in pattern.py, which generates a continuous filled
+     Northwestern N as an ordered list of XY points.

@@ -64,16 +64,16 @@ class MotionPlanner:
             callback_group=MutuallyExclusiveCallbackGroup(),
         )
 
-        # Begin Citation [1c]
+        # Begin Citation [3c]
         self._contact_client = ActionClient(
             node,
             FollowJointTrajectoryUntil,
             '/trajectory_until_node/execute',
             callback_group=MutuallyExclusiveCallbackGroup(),
         )
-        # End Citation [1c]
+        # End Citation [3c]
 
-        # Begin Citation [1g]
+        # Begin Citation [7c]
         self.stop_requested = False
         self.active_goal_handle = None
 
@@ -83,7 +83,7 @@ class MotionPlanner:
             self.stop_cb,
             callback_group=MutuallyExclusiveCallbackGroup()
         )
-        #End Citation [1g]
+        #End Citation [7c]
 
         self._cartesian_client = node.create_client(
             GetCartesianPath,
@@ -101,9 +101,9 @@ class MotionPlanner:
         self.base_frame = base_frame
         self.ee_link = ee_link
         self.named_states_dict = None
-        self.tool_offsets = {'gripper': [0., 0., 0.]} # Citation [1b]
+        self.tool_offsets = {'gripper': [0., 0., 0.]} # Citation [2c]
 
-    # Begin Citation [1g]
+    # Begin Citation [7c]
     async def stop_cb(self, request, response):
         """Request cancellation and prevent further motion."""
 
@@ -160,9 +160,9 @@ class MotionPlanner:
 
         finally:
             self.active_goal_handle = None
-    # End citation [1g]
+    # End citation [7c]
 
-    # Begin Citation [1b]
+    # Begin Citation [2c]
     def tool_to_ee(self, position, orientation, tool):
         """Convert desired tool position to end-effector position."""
 
@@ -197,7 +197,7 @@ class MotionPlanner:
             y=float(ee_pos[1]),
             z=float(ee_pos[2])
         )
-    # End Citation [1b]
+    # End Citation [2c]
 
     async def _plan(
         self,
@@ -244,7 +244,7 @@ class MotionPlanner:
         # else:
         #     raise RuntimeError('MoveGroup Goal rejected')
 
-        # Citation [1g]
+        # Citation [7c]
         response = await self.run_action(
             self._move_client,
             goal_action
@@ -272,7 +272,7 @@ class MotionPlanner:
         # handle = await self._execute_client.send_goal_async(goal_action)
         # result = (await handle.get_result_async()).result
 
-        # Citation [1g]
+        # Citation [7c]
         response = await self.run_action(
             self._execute_client,
             goal_action
@@ -288,7 +288,7 @@ class MotionPlanner:
             raise RuntimeError(f'Execution failed: code={result.error_code.val}')
         return result
 
-    # Begin Citation [1c]
+    # Begin Citation [3c]
     async def exec_until_contact(
         self,
         traj: RobotTrajectory,
@@ -310,7 +310,7 @@ class MotionPlanner:
 
         # response = await handle.get_result_async()
         
-        # Citation [1g]
+        # Citation [7c]
         response = await self.run_action(
             self._contact_client,
             goal
@@ -319,7 +319,7 @@ class MotionPlanner:
             raise RuntimeError('Tool contact trajectory failed')
 
         return response.result
-    # End Citation [1c]
+    # End Citation [3c]
 
     async def plan_joint_goal(
         self,
@@ -386,7 +386,7 @@ class MotionPlanner:
         constraints = Constraints()
 
         if position is not None:
-            position = self.tool_to_ee(position, orientation, tool) # Citation [1b]
+            position = self.tool_to_ee(position, orientation, tool) # Citation [2c]
             constraints.position_constraints = [
                 PositionConstraint(
                     header=Header(frame_id=self.base_frame),
@@ -554,7 +554,7 @@ class MotionPlanner:
         if orientation is not None:
             waypoints = [Pose(position=wp.position, orientation=orientation) for wp in waypoints]
 
-        # Begin Citation [1b]
+        # Begin Citation [2c]
         # Convert tool waypoints to end-effector waypoints
         waypoints = [
             Pose(
@@ -565,7 +565,7 @@ class MotionPlanner:
             )
             for wp in waypoints
         ]
-        # End Citation [1b]
+        # End Citation [2c]
 
         # Confirm service is availible (AI citation)
         if not self._cartesian_client.service_is_ready():
@@ -624,7 +624,7 @@ class MotionPlanner:
 
         return response, result_exec_plan
 
-    # Begin Citation [1c]
+    # Begin Citation [3c]
     async def plan_until_contact(
         self,
         waypoints: list[Pose],
@@ -662,4 +662,4 @@ class MotionPlanner:
             )
 
         return None
-    # End Citation [1c]
+    # End Citation [3c]
