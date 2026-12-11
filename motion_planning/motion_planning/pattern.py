@@ -430,3 +430,57 @@ def place(stroke, center=(0.0, 0.0), rotation_deg=0.0):
     ])
     # Points are rows, so multiply by the transposed rot matrix
     return stroke @ rotation.T + np.asarray(center, dtype=float)
+
+# BEGIN CITATION [2f]
+def contour_from_image(image, size, max_side_px=1000):
+    """
+    Trace the outline of the biggest shape in a picture.
+
+    The shape is the dark part of a light picture, the light part of a dark one, or the opaque
+    part if the picture has transparency. Only its outer edge is kept (holes are ignored). The
+    outline is scaled so that its larger side is size, centered on the origin, with +y up.
+
+    :param image: picture as an array, grayscale (H, W), BGR (H, W, 3) or BGRA (H, W, 4)
+    :param size: larger side of the outline in meters
+    :param max_side_px: bigger pictures are shrunk to this many pixels first, for speed
+    :return: (stroke, closed), the (N, 2) outline in meters and True (an outline is a loop)
+    :raises ValueError: if size is not positive or no shape is found in the picture
+    """
+    if size <= 0:
+        raise ValueError(f'size must be positive, got {size}')
+    image = np.asarray(image)
+    if image.dtype != np.uint8:
+        # 16-bit or float pictures -> 0..255
+        image = cv2.convertScaleAbs(image, alpha=255.0 / max(float(image.max()), 1e-9))
+    if max(image.shape[:2]) > max_side_px:
+        factor = max_side_px / max(image.shape[:2])
+        image = cv2.resize(image, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+
+    if image.ndim == 3 and image.shape[2] == 4 and image[:, :, 3].min() < 128:
+        # for a transparent pic the shape is wtv is opaque
+        mask = (image[:, :, 3] > 127).astype(np.uint8) * 255
+    else:
+        gray = image if image.ndim == 2 else cv2.cvtColor(image[:, :, :3], cv2.COLOR_BGR2GRAY)
+        gray = cv2.GaussianBlur(gray, (3, 3), 0)
+        # Otsu picks the gray level that best splits the picture in two; dark -> 255
+        _, mask = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+        # If the border came out as shape, the background is the dark part: flip it
+        border = np.concatenate((mask[0], mask[-1], mask[:, 0], mask[:, -1]))
+        if border.mean() > 127:
+            mask = cv2.bitwise_not(mask)
+
+    # A 1 px empty frame, so a shape touching the picture's edge still gets a closed outline
+    mask = cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        raise ValueError('no shape found in the picture')
+    biggest = max(contours, key=cv2.contourArea)
+    if cv2.contourArea(biggest) < 20:
+        raise ValueError('no shape found in the picture (only specks)')
+
+    # pixel (col, row) -> x right, y up, centered on the outline's bounding box
+    points = biggest.reshape(-1, 2).astype(float) * (1.0, -1.0)
+    low, high = points.min(axis=0), points.max(axis=0)
+    points -= (low + high) / 2
+    return points * (size / max(high - low)), True
+# END CITATION
