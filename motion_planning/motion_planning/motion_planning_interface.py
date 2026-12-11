@@ -13,8 +13,6 @@ class MotionPlanningInterface:
 
     All components are clients of MoveIt's move_group node (started by the
     ur7e_robotiq_moveit_config launch files) and share the node you pass in.
-    See pick_node for an example of this.
-
     Planning methods are async: 'await' them to block until done, or pass them to
     'node.executor.create_task()' to start now and check 'task.done()' later.
     """
