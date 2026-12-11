@@ -11,7 +11,7 @@ frame) give base_link -> camera2_link by a Kabsch fit. If the residual is small,
 published right away and written to the source config/calib/ (git diff, commit, rebuild).
 """
 
-# This file is fully created by Claude
+# BEGIN_CITATION [1b]
 from pathlib import Path
 import threading
 import time
@@ -275,3 +275,4 @@ def main(args=None):
             executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+# END_CITATION
