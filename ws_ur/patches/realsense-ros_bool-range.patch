@@ -1,0 +1,45 @@
+From 48594c442308889d8705f3f1effe7aef5db059f0 Mon Sep 17 00:00:00 2001
+From: Mike Purvis <mike@uwmike.com>
+Date: Mon, 7 Dec 2026 15:21:14 -0500
+Subject: [PATCH] Don't put an integer range on bool option parameters (#3607)
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ realsense2_camera/src/sensor_params.cpp | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/realsense2_camera/src/sensor_params.cpp b/realsense2_camera/src/sensor_params.cpp
+index 13d5309d..7290bc2a 100644
+--- a/realsense2_camera/src/sensor_params.cpp
++++ b/realsense2_camera/src/sensor_params.cpp
+@@ -136,13 +136,6 @@ rcl_interfaces::msg::ParameterDescriptor SensorParams::get_parameter_descriptor(
+     }
+     else // T is bool or int
+     {
+-        // set option range values (integers) (suitable for boolean ranges also: [0,1])
+-        rcl_interfaces::msg::IntegerRange range;
+-        range.from_value = static_cast<int64_t>(option_range.min);
+-        range.to_value = static_cast<int64_t>(option_range.max);
+-        range.step = static_cast<uint64_t>(option_range.step);
+-        parameter_descriptor.integer_range.push_back(range);
+-
+         if (std::is_same<T, bool>::value) 
+         {
+             parameter_descriptor.type = rclcpp::PARAMETER_BOOL;
+@@ -156,6 +149,13 @@ rcl_interfaces::msg::ParameterDescriptor SensorParams::get_parameter_descriptor(
+         {
+             parameter_descriptor.type = rclcpp::PARAMETER_INTEGER;
+ 
++            // set option range values (integers). rclcpp rejects a range on a bool parameter.
++            rcl_interfaces::msg::IntegerRange range;
++            range.from_value = static_cast<int64_t>(option_range.min);
++            range.to_value = static_cast<int64_t>(option_range.max);
++            range.step = static_cast<uint64_t>(option_range.step);
++            parameter_descriptor.integer_range.push_back(range);
++
+             // add the default value of this option to the description stream
+             description_stream << "Default value: " << static_cast<int64_t>(option_range.def);
+ 
+-- 
+2.53.0
+
