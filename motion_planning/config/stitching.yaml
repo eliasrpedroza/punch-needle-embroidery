@@ -4,9 +4,9 @@
     needle_offset: [0., 0., 0.113866] # Length from needle tip to middle point of gripper pad 
     handle_offset: [0., -0.0275, 0.024] # Length from bottom of handle to middle point of gripper pad 
     stitch_depth: 0.034 # Depth needle pierces fabric
-    stitch_clearance: 0.003 # Height above fabric that needle moves to when stitching
+    stitch_clearance: 0.002 # Height above fabric that needle moves to when stitching (was 0.003; thinner thread)
     travel_clearance: 0.02 # Height above fabric that needle moves when travelling
-    stitch_length: 0.004
+    stitch_length: 0.003 # was 0.004; denser stitches for the thinner thread
     max_gap: 0.008 # pattern_node: drawing pts closer than this join into one stroke (faint lines drop ~5 mm)
     calibration_spacing: 0.02 # spacing between z calibration probes
     start_offset: [0.0, 0.0] # shift of the whole pattern from where pattern_node placed it [dx, dy] m, platform frame (the GUI can change it)
