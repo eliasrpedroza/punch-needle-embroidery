@@ -5,6 +5,7 @@ from geometry_msgs.msg import Point
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import PoseArray
 from geometry_msgs.msg import Quaternion
+from moveit_msgs.msg import MoveItErrorCodes
 from motion_planning.motion_planning_interface import MotionPlanningInterface
 import numpy as np
 import rclpy
@@ -30,6 +31,32 @@ UR_JOINTS = [
     'wrist_2_joint',
     'wrist_3_joint',
 ]
+
+
+def alternate_turn_midpoint(plan, needle_tf, orientation):
+    """Return a waypoint on the longer yaw arc only for a turn toward a wrist limit."""
+    if plan.error_code.val != MoveItErrorCodes.SUCCESS or not 0 < plan.fraction < 1:
+        return None
+    trajectory = plan.solution.joint_trajectory
+    if 'wrist_3_joint' not in trajectory.joint_names or len(trajectory.points) < 2:
+        return None
+    index = trajectory.joint_names.index('wrist_3_joint')
+    start = trajectory.points[0].positions[index]
+    end = trajectory.points[-1].positions[index]
+    if abs(end) < np.deg2rad(345) or abs(end) <= abs(start):
+        return None
+
+    # The needle points down. Keep it vertical and split the longer arc into
+    # two turns under 180 degrees so MoveIt interpolates in the other direction.
+    if needle_tf[2, 2] > -np.cos(np.deg2rad(1)):
+        return None
+    yaw = np.arctan2(needle_tf[1, 0], needle_tf[0, 0])
+    target_yaw = 2 * np.arctan2(orientation.y, orientation.x)
+    delta = (target_yaw - yaw + np.pi) % (2 * np.pi) - np.pi
+    if abs(delta) < np.deg2rad(30):
+        return None
+    middle = yaw + delta / 2 - np.copysign(np.pi, delta)
+    return Quaternion(x=float(np.cos(middle / 2)), y=float(np.sin(middle / 2)), w=0.0)
 
 
 class Stitch(Node):
@@ -257,6 +284,32 @@ class Stitch(Node):
         #     ))
         # # End citation [8c]
 
+    async def turn_needle(self, position, needle_tf, orientation):
+        """Plan the whole turn before moving, trying the other arc at a wrist limit."""
+        target = Pose(position=position, orientation=orientation)
+        plan, _ = await self.planner.plan_cartesian(
+            [target], tool='needle', execute=False,
+            max_velocity_scaling_factor=0.75, max_acceleration_scaling_factor=0.75,
+        )
+        if plan.error_code.val == MoveItErrorCodes.SUCCESS and plan.fraction == 1.0:
+            await self.planner.exec_plan(plan.solution)
+            return
+
+        midpoint = alternate_turn_midpoint(plan, needle_tf, orientation)
+        if midpoint is None:
+            raise RuntimeError(
+                f'Needle turn failed: code={plan.error_code.val}, fraction={plan.fraction}'
+            )
+
+        self.get_logger().warning(
+            'Partial turn approached wrist_3 limit. Planning the opposite arc.'
+        )
+        await self.planner.plan_cartesian(
+            [Pose(position=position, orientation=midpoint), target],
+            tool='needle', execute=True, min_fraction=1.0,
+            max_velocity_scaling_factor=0.75, max_acceleration_scaling_factor=0.75,
+        )
+
     async def stitch(self, x, y, th, end=False):
         """
         Make one stitch at a world XY position.
@@ -355,14 +408,7 @@ class Stitch(Node):
                 x=currentx, y=currenty, z=world_stitchoriginTF[2, 3] + self.stitch_clearance
             )
 
-            await self.planner.plan_cartesian(
-                [Pose(position=fabric_orientation_pose)],
-                orientation=new_orientation,
-                max_velocity_scaling_factor=0.75,
-                max_acceleration_scaling_factor=0.75,
-                tool='needle',
-                execute=True,
-            )
+            await self.turn_needle(fabric_orientation_pose, world_needleTF, new_orientation)
 
             # 2. Move to next XY position ----------------------------------------
             forward_fabric_stich_pose = Point(
@@ -614,7 +660,10 @@ class Stitch(Node):
         y = world_stitchoriginTF[1, 3] + self.stitch_length
         th = 0.0
 
-        await self.stitch(x, y, th, end=True)
+        try:
+            await self.stitch(x, y, th, end=True)
+        except RuntimeError as error:
+            self.get_logger().error(f'Single stitch stopped: {error}')
 
         return response
 
@@ -699,23 +748,13 @@ class Stitch(Node):
 
             end = i == len(poses) - 1
 
-            await self.stitch(x=x, y=y, th=th, end=end)
-            # for i, pose in enumerate(poses):
-
-        #     x = pose.position.x
-        #     y = pose.position.y
-
-        #     # Convert quaternion to heading in degrees
-        #     q = pose.orientation
-        #     heading = np.degrees(2 * np.arctan2(q.z, q.w))
-
-        #     # Align needle with direction of travel
-        #     th = heading - 90
-        #     th = (th + 180) % 360 - 180
-
-        #     end = i == len(poses) - 1
-
-        #     await self.stitch(x=x, y=y, th=th, end=end)
+            try:
+                await self.stitch(x=x, y=y, th=th, end=end)
+            except RuntimeError as error:
+                self.get_logger().error(
+                    f'Pattern stopped at stitch {i + 1}/{len(poses)}: {error}'
+                )
+                return response
 
         return response
 
