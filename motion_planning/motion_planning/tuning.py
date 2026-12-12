@@ -453,8 +453,8 @@ def main(args=None):
     share_dir = Path(get_package_share_directory('motion_planning'))
     img_dir = share_dir / 'jpegs'
     parser = argparse.ArgumentParser(description='Interactive hysteresis parameter tuning')
-    parser.add_argument('--image', type=Path, default=share_dir / 'jpegs' / 'logo.jpeg', help='image to tune on')
-    parser.add_argument('--config', type=Path, default=share_dir / 'config' / 'tuning_params.toml', help='TOML file to load from and save to')
+    parser.add_argument('--image', type=Path, default=share_dir  / 'jpegs' / 'logo.jpeg', help='image to tune on')
+    parser.add_argument('--config', type=Path, default=share_dir /  'config' / 'tuning_params.toml', help='TOML file to load from and save to')
     parser.add_argument('--mode', choices=['process', 'edges'], help='process: ink extraction, edges: canny extraction, else: show skeleton preview')
 
     parsed, _ = parser.parse_known_args(args)
