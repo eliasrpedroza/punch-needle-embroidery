@@ -5,6 +5,7 @@ import cv2
 from motion_planning.pattern import as_stroke
 from motion_planning.pattern import contour_from_image
 from motion_planning.pattern import corner_indices
+from motion_planning.pattern import fill_from_image
 from motion_planning.pattern import is_closed
 from motion_planning.pattern import make_shape
 from motion_planning.pattern import order_points
@@ -430,3 +431,71 @@ def test_contour_from_image_stitches_within_spacing():
     points = resample(as_stroke(stroke), 0.004, closed=closed)
     loop = np.vstack((points, points[:1]))
     assert np.all(gaps(loop) <= 0.004 + 1e-9)
+
+
+def ring_picture():
+    """Return a black ring (40 px hole) on white: a shape with a hole in it."""
+    picture = np.full((300, 300), 255, dtype=np.uint8)
+    cv2.circle(picture, (150, 150), 120, 0, -1)
+    cv2.circle(picture, (150, 150), 40, 255, -1)
+    return picture
+
+
+def u_picture():
+    """Return a black U on white: one shape whose rows split in two."""
+    picture = white_picture()
+    picture[30:170, 30:70] = 0
+    picture[30:170, 130:170] = 0
+    picture[130:170, 30:170] = 0
+    return picture
+
+
+def test_fill_from_image_is_one_open_stroke_with_short_steps():
+    """The fill is one open stroke; no step is longer than a diagonal grid hop."""
+    stroke, closed = fill_from_image(u_picture(), 0.05, 0.003)
+    assert not closed
+    assert np.all(gaps(stroke) <= 0.003 * np.sqrt(2) * 1.05)
+    assert np.linalg.norm(stroke[0] - stroke[-1]) >= 0.012
+
+
+def test_fill_from_image_covers_the_shape():
+    """Every point well inside the U has a stitch within one spacing."""
+    stroke, _ = fill_from_image(u_picture(), 0.05, 0.003)
+    # same placement as the stroke: larger side 0.05 m, centered, +y up
+    outline, _ = contour_from_image(u_picture(), 0.05)
+    scale = 0.05 / 139.0  # the U is 140 px wide, 139 px between its edge pixels
+    rows, cols = np.mgrid[40:160:6, 40:160:6]
+    inside = u_picture()[rows, cols, 0] == 0
+    targets = np.column_stack((cols[inside] - 99.5, 99.5 - rows[inside])) * scale
+    nearest = np.min(np.linalg.norm(targets[:, None, :] - stroke[None, :, :], axis=2), axis=1)
+    assert np.all(nearest <= 0.003)
+    assert np.ptp(stroke, axis=0) == pytest.approx(np.ptp(outline, axis=0), abs=1e-9)
+
+
+def test_fill_from_image_leaves_holes_empty():
+    """No stitch lands inside the ring's hole, and its edge is stitched."""
+    stroke, _ = fill_from_image(ring_picture(), 0.06, 0.003)
+    radii = np.linalg.norm(stroke, axis=1)
+    hole = 0.06 * 40 / 240
+    assert radii.min() >= hole - 0.0005
+    assert np.sum(radii < hole + 0.001) > 10
+
+
+def test_fill_from_image_stays_inside_the_shape():
+    """Every stitch of the U lands on the U, not in its gap."""
+    stroke, _ = fill_from_image(u_picture(), 0.05, 0.003)
+    scale = 0.05 / 139.0
+    cols = np.rint(stroke[:, 0] / scale + 99.5).astype(int)
+    rows = np.rint(99.5 - stroke[:, 1] / scale).astype(int)
+    on_shape = u_picture()[np.clip(rows, 0, 199), np.clip(cols, 0, 199), 0] == 0
+    assert on_shape.mean() > 0.97  # edge stitches sit on the boundary pixel
+
+
+def test_fill_from_image_bad_input():
+    """A blank picture, or a size or spacing that is not positive, is an error."""
+    with pytest.raises(ValueError):
+        fill_from_image(white_picture(), 0.05, 0.003)
+    with pytest.raises(ValueError):
+        fill_from_image(u_picture(), 0.0, 0.003)
+    with pytest.raises(ValueError):
+        fill_from_image(u_picture(), 0.05, 0.0)

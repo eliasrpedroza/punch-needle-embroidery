@@ -7,6 +7,8 @@ at the midpoint of the mounts april tags). Every source, including generated sha
 mask, and generated drawings, becomes clean and ordered strokes.
 """
 
+import heapq
+
 import cv2
 import numpy as np
 
@@ -449,22 +451,18 @@ def place(stroke, center=(0.0, 0.0), rotation_deg=0.0):
 
 
 # BEGIN CITATION [2f]
-def contour_from_image(image, size, max_side_px=1000):
+def _shape_mask(image, max_side_px):
     """
-    Trace the outline of the biggest shape in a picture.
+    Split a picture into shape (255) and background (0).
 
     The shape is the dark part of a light picture, the light part of a dark one, or the opaque
-    part if the picture has transparency. Only its outer edge is kept (holes are ignored). The
-    outline is scaled so that its larger side is size, centered on the origin, with +y up.
+    part if the picture has transparency. A 1 px empty frame is added around the mask, so a
+    shape touching the picture's edge still gets a closed outline.
 
     :param image: picture as an array, grayscale (H, W), BGR (H, W, 3) or BGRA (H, W, 4)
-    :param size: larger side of the outline in meters
     :param max_side_px: bigger pictures are shrunk to this many pixels first, for speed
-    :return: (stroke, closed), the (N, 2) outline in meters and True (an outline is a loop)
-    :raises ValueError: if size is not positive or no shape is found in the picture
+    :return: (H + 2, W + 2) uint8 mask
     """
-    if size <= 0:
-        raise ValueError(f'size must be positive, got {size}')
     image = np.asarray(image)
     if image.dtype != np.uint8:
         # 16-bit or float pictures -> 0..255
@@ -486,8 +484,26 @@ def contour_from_image(image, size, max_side_px=1000):
         if border.mean() > 127:
             mask = cv2.bitwise_not(mask)
 
-    # A 1 px empty frame, so a shape touching the picture's edge still gets a closed outline
-    mask = cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    return cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+
+
+def contour_from_image(image, size, max_side_px=1000):
+    """
+    Trace the outline of the biggest shape in a picture.
+
+    The shape is the dark part of a light picture, the light part of a dark one, or the opaque
+    part if the picture has transparency. Only its outer edge is kept (holes are ignored). The
+    outline is scaled so that its larger side is size, centered on the origin, with +y up.
+
+    :param image: picture as an array, grayscale (H, W), BGR (H, W, 3) or BGRA (H, W, 4)
+    :param size: larger side of the outline in meters
+    :param max_side_px: bigger pictures are shrunk to this many pixels first, for speed
+    :return: (stroke, closed), the (N, 2) outline in meters and True (an outline is a loop)
+    :raises ValueError: if size is not positive or no shape is found in the picture
+    """
+    if size <= 0:
+        raise ValueError(f'size must be positive, got {size}')
+    mask = _shape_mask(image, max_side_px)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     if not contours:
         raise ValueError('no shape found in the picture')
@@ -503,3 +519,264 @@ def contour_from_image(image, size, max_side_px=1000):
 
 
 # END CITATION
+
+
+def _along(loop, step):
+    """Return points of a closed pixel loop about step px apart, as indices into loop."""
+    lengths = np.linalg.norm(np.diff(loop, axis=0, append=loop[:1]), axis=1)
+    distance = np.concatenate(([0.0], np.cumsum(lengths)))[:-1]
+    keep = np.searchsorted(distance, np.arange(0.0, distance[-1], step))
+    return np.unique(keep)
+
+
+def fill_from_image(image, size, spacing, max_side_px=1000, min_end_gap=0.012):
+    """
+    Plan one continuous stroke that outlines the biggest shape in a picture and fills it.
+
+    The outline is stitched first, then the inside is filled with rows spacing apart, going
+    back and forth like a lawnmower. Holes inside the shape (like a flower's center) are left
+    empty, with their edge stitched. When the next row cannot be reached in a straight line
+    (a dog's legs, a hole), the stroke gets there through the shape along its shortest path,
+    so the needle never leaves the fabric between stitches. Sizing and placement are the same
+    as contour_from_image: larger side = size, centered on the origin, +y up.
+
+    :param image: picture as an array, grayscale (H, W), BGR (H, W, 3) or BGRA (H, W, 4)
+    :param size: larger side of the shape in meters
+    :param spacing: distance between fill rows and between stitches in a row, in meters
+    :param max_side_px: bigger pictures are shrunk to this many pixels first, for speed
+    :param min_end_gap: the stroke's two ends are kept at least this far apart in meters, so
+        it is never mistaken for a loop (pattern_node closes strokes whose ends meet)
+    :return: (stroke, closed), the (N, 2) ordered points in meters and False (not a loop)
+    :raises ValueError: if size or spacing is not positive or no shape is found
+    """
+    if size <= 0 or spacing <= 0:
+        raise ValueError(f'size and spacing must be positive, got {size}, {spacing}')
+    mask = _shape_mask(image, max_side_px)
+    contours, hierarchy = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    outers = [i for i in range(len(contours)) if hierarchy[0][i][3] < 0]
+    if not outers:
+        raise ValueError('no shape found in the picture')
+    outer = max(outers, key=lambda i: cv2.contourArea(contours[i]))
+    if cv2.contourArea(contours[outer]) < 20:
+        raise ValueError('no shape found in the picture (only specks)')
+    holes = [i for i in range(len(contours)) if hierarchy[0][i][3] == outer
+             and cv2.contourArea(contours[i]) > 20]
+
+    # the shape alone: the biggest outline filled, its holes cut out
+    shape = np.zeros_like(mask)
+    cv2.drawContours(shape, contours, outer, 255, cv2.FILLED)
+    for i in holes:
+        cv2.drawContours(shape, contours, i, 0, cv2.FILLED)
+    inside = cv2.distanceTransform(shape, cv2.DIST_L2, 5)  # px to the nearest edge
+
+    outline = contours[outer].reshape(-1, 2).astype(float)
+    low, high = outline.min(axis=0), outline.max(axis=0)
+    metres_per_px = size / max(high - low)
+    step = spacing / metres_per_px  # px between rows and between stitches
+
+    # every place the needle may go, as graph nodes: a grid inside the shape, plus points
+    # along the outline and along each hole's edge
+    center = (low + high) / 2
+    xs = center[0] + step * np.arange(-np.ceil((center[0] - low[0]) / step),
+                                      np.ceil((high[0] - center[0]) / step) + 1)
+    ys = center[1] + step * np.arange(-np.ceil((center[1] - low[1]) / step),
+                                      np.ceil((high[1] - center[1]) / step) + 1)
+    gx, gy = np.meshgrid(xs, ys)
+    rows, cols = np.indices(gx.shape)
+    ix = np.clip(np.rint(gx).astype(int), 0, shape.shape[1] - 1)
+    iy = np.clip(np.rint(gy).astype(int), 0, shape.shape[0] - 1)
+    depth = inside[iy, ix]
+    on_grid = depth >= 0.5                  # may travel here
+    to_fill = depth >= 0.6 * step           # fill rows stay off the stitched edges
+    grid_id = -np.ones(gx.shape, int)
+    grid_id[on_grid] = np.arange(on_grid.sum())
+    nodes = [np.column_stack((gx[on_grid], gy[on_grid]))]
+    count = int(on_grid.sum())
+
+    loops = []  # node ids of the outline, then of each hole edge, in order around
+    for loop in [outline] + [contours[i].reshape(-1, 2).astype(float) for i in holes]:
+        picked = loop[_along(loop, step / 2)]
+        loops.append(np.arange(count, count + len(picked)))
+        nodes.append(picked)
+        count += len(picked)
+    points = np.vstack(nodes)
+
+    def clear(a, b):
+        """Whether the straight hop from node a to node b stays inside the shape."""
+        for t in (0.25, 0.5, 0.75):
+            x, y = np.rint(points[a] + t * (points[b] - points[a])).astype(int)
+            if not (0 <= y < shape.shape[0] and 0 <= x < shape.shape[1]) or not shape[y, x]:
+                return False
+        return True
+
+    neighbors = [[] for _ in range(count)]
+
+    def link(a, b):
+        d = float(np.linalg.norm(points[a] - points[b]))
+        neighbors[a].append((b, d))
+        neighbors[b].append((a, d))
+
+    for (r, c) in zip(rows[on_grid], cols[on_grid]):
+        for dr, dc in ((0, 1), (1, -1), (1, 0), (1, 1)):
+            r2, c2 = r + dr, c + dc
+            if 0 <= r2 < gx.shape[0] and 0 <= c2 < gx.shape[1] and grid_id[r2, c2] >= 0:
+                if clear(grid_id[r, c], grid_id[r2, c2]):
+                    link(grid_id[r, c], grid_id[r2, c2])
+    for loop in loops:
+        for a, b in zip(loop, np.roll(loop, -1)):
+            link(a, b)
+        for a in loop:
+            near = np.nonzero(np.linalg.norm(points[:len(nodes[0])] - points[a], axis=1)
+                              <= 1.5 * step)[0]
+            for b in near:
+                if clear(a, b):
+                    link(a, b)
+
+    # the fill rows: runs of fill points next to each other
+    runs = []  # (row, first column, last column, node ids left to right)
+    for r in range(gx.shape[0]):
+        run = []
+        for c in range(gx.shape[1] + 1):
+            if c < gx.shape[1] and to_fill[r, c]:
+                run.append(c)
+            elif run:
+                runs.append((r, run[0], run[-1], [int(grid_id[r, k]) for k in run]))
+                run = []
+
+    # boustrophedon cells: stack runs into regions where rows neither split nor merge, so
+    # each region is filled back and forth without long jumps (a U gives three: its bottom
+    # and two arms)
+    below = {i: [] for i in range(len(runs))}
+    above = {i: [] for i in range(len(runs))}
+    for i, (r, c0, c1, _) in enumerate(runs):
+        for j, (r2, d0, d1, _) in enumerate(runs):
+            if r2 == r + 1 and d0 <= c1 + 1 and d1 >= c0 - 1:
+                below[i].append(j)
+                above[j].append(i)
+    cell_of = {}
+    cells = []  # each a list of run indices, top row first
+    for i in range(len(runs)):
+        if len(above[i]) == 1 and len(below[above[i][0]]) == 1:
+            cell = cell_of[above[i][0]]
+            cells[cell].append(i)
+        else:
+            cell = len(cells)
+            cells.append([i])
+        cell_of[i] = cell
+    cells_above = [set() for _ in cells]
+    for i in range(len(runs)):
+        for j in below[i]:
+            if cell_of[i] != cell_of[j]:
+                cells_above[cell_of[j]].add(cell_of[i])
+
+    def shortest(start):
+        """Dijkstra from start: (distance, previous node) for every node."""
+        best = np.full(count, np.inf)
+        previous = -np.ones(count, int)
+        best[start] = 0.0
+        queue = [(0.0, start)]
+        while queue:
+            d, a = heapq.heappop(queue)
+            if d > best[a]:
+                continue
+            for b, w in neighbors[a]:
+                if d + w < best[b]:
+                    best[b] = d + w
+                    previous[b] = a
+                    heapq.heappush(queue, (d + w, b))
+        return best, previous
+
+    def go_to(order, target, route=None):
+        """Add the stitches that lead from the end of order to node target."""
+        here = order[-1]
+        if here == target:
+            return
+        if np.linalg.norm(points[here] - points[target]) <= 1.5 * step and clear(here, target):
+            order.append(target)
+            return
+        best, previous = route if route is not None else shortest(here)
+        if not np.isfinite(best[target]):
+            order.append(target)  # cut off from the rest (should not happen): hop straight
+            return
+        hop = []
+        n = target
+        while n != here:
+            hop.append(int(n))
+            n = previous[n]
+        order += hop[::-1]
+
+    def plan(first):
+        """Outline from node first, then every cell and hole edge; return the node order."""
+        outline_ids = [int(n) for n in loops[0]]
+        k = outline_ids.index(first)
+        order = outline_ids[k:] + outline_ids[:k] + [first]
+        done = set()
+        holes_left = [[int(n) for n in loop] for loop in loops[1:]]
+
+        def stitch_nearby_holes():
+            for hole in list(holes_left):
+                gaps = np.linalg.norm(points[hole] - points[order[-1]], axis=1)
+                if gaps.min() <= 3 * step:
+                    entry = hole[int(np.argmin(gaps))]
+                    go_to(order, entry)
+                    k = hole.index(entry)
+                    order.extend(hole[k:] + hole[:k] + [entry])
+                    holes_left.remove(hole)
+
+        while len(done) < len(cells):
+            route = shortest(order[-1])
+            best = route[0]
+            # a cell is ready once every cell feeding into it from above is done
+            ready = [c for c in range(len(cells)) if c not in done and cells_above[c] <= done]
+            if not ready:
+                ready = [c for c in range(len(cells)) if c not in done]
+            options = []
+            for c in ready:
+                top, bottom = runs[cells[c][0]][3], runs[cells[c][-1]][3]
+                # look one cell ahead: also count the way from where this cell would end
+                # (its other end) to the nearest cell still to do
+                others = [runs[cells[o][k]][3][e] for o in range(len(cells))
+                          if o not in done and o != c for k in (0, -1) for e in (0, -1)]
+                for end, from_top in ((top[0], True), (top[-1], True),
+                                      (bottom[0], False), (bottom[-1], False)):
+                    exit_run = bottom if from_top else top
+                    ahead = 0.0
+                    if others:
+                        ahead = min(float(np.linalg.norm(points[x] - points[o]))
+                                    for x in (exit_run[0], exit_run[-1]) for o in others)
+                    options.append((best[end] + ahead, c, end, from_top))
+            _, c, entry, from_top = min(options)
+            done.add(c)
+            sequence = cells[c] if from_top else cells[c][::-1]
+            go_to(order, entry, route)
+            for i in sequence:
+                ids = runs[i][3]
+                if np.linalg.norm(points[ids[0]] - points[order[-1]]) > \
+                        np.linalg.norm(points[ids[-1]] - points[order[-1]]):
+                    ids = ids[::-1]
+                go_to(order, ids[0])
+                order.extend(ids[1:])
+            stitch_nearby_holes()
+        while holes_left:  # holes no row came close to
+            hole = holes_left[0]
+            gaps = np.linalg.norm(points[hole] - points[order[-1]], axis=1)
+            entry = hole[int(np.argmin(gaps))]
+            go_to(order, entry)
+            k = hole.index(entry)
+            order.extend(hole[k:] + hole[:k] + [entry])
+            holes_left.pop(0)
+        return order
+
+    # start the outline where the stroke's two ends end up far apart
+    order = plan(int(loops[0][0]))
+    for _ in range(3):
+        gap = np.linalg.norm(points[order[0]] - points[order[-1]]) * metres_per_px
+        if gap >= min_end_gap:
+            break
+        far = int(loops[0][np.argmax(np.linalg.norm(points[loops[0]] - points[order[-1]],
+                                                    axis=1))])
+        order = plan(far)
+
+    stroke = points[order] * (1.0, -1.0)
+    stroke -= center * (1.0, -1.0)
+    return as_stroke(stroke * metres_per_px), False

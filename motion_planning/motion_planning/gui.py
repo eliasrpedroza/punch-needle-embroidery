@@ -14,8 +14,10 @@ stitch_node needs to stop moves on fabric contact.
 The fabric view on the right shows the platform frame in mm: the fabric, the margin a pattern
 must stay inside, a live preview of the shape being set up (red if it leaves the margin), the
 pattern pattern_node published, and every pattern stitched since the last Stop. In Mouse sketch
-mode you draw on it with the mouse. In Image mode you pick a picture: the outline of its biggest
-shape is placed like a shape (size, rotation, center) and sent to pattern_node as a mouse sketch.
+mode you draw on it with the mouse, or replay a sketch saved as a CSV file (Open sketch). In
+Image mode you pick a picture: the outline of its biggest shape (or, with Fill inside, the
+outline and rows filling it) is placed like a shape (size, rotation, center) and sent to
+pattern_node as a mouse sketch.
 
 CLIENTS:
     setup (std_srvs/srv/Empty): stitch_node calibrates the fabric height
@@ -52,6 +54,7 @@ from geometry_msgs.msg import PolygonStamped
 from geometry_msgs.msg import PoseArray
 from motion_planning.pattern import as_stroke
 from motion_planning.pattern import contour_from_image
+from motion_planning.pattern import fill_from_image
 from motion_planning.pattern import make_shape
 from motion_planning.pattern import place
 from motion_planning.pattern import resample
@@ -74,7 +77,7 @@ CONTACT_CONTROLLER = 'tool_contact_controller'
 # (edge_margin, stitch_length, corner_angle_deg); the fabric size updates from fabric_bound.
 DEFAULT_FABRIC_SIDE = 0.16  # m
 EDGE_MARGIN = 0.005  # m
-STITCH_LENGTH = 0.004  # m, only for the preview
+STITCH_LENGTH = 0.003  # m, only for the preview (stitch_length in stitching.yaml)
 CORNER_ANGLE_DEG = 30.0
 SKETCH_STEP = 0.0005  # m, smallest mouse move that adds a sketch point
 
@@ -136,6 +139,8 @@ MODES = (
 )
 IMAGE_SIMPLIFY = 0.0003  # m, pixel staircases this small are dropped before sending an outline
 NODE_SIMPLIFY = 0.001  # m, pattern_node's simplify_tolerance, only for the preview
+FILL_SPACING = STITCH_LENGTH  # m, between fill rows (Image mode, Fill inside)
+REPLAY_SECONDS = 6.0  # an opened sketch is drawn on the fabric view over this long
 
 
 def pick_font(root, names):
@@ -768,6 +773,10 @@ class StitchPanel:
         self._seen_version = -1
         self.image_outline = None  # outline of the picked picture at size 1 m, (N, 2)
         self.image_name = tk.StringVar(value='No image chosen.')
+        self.image_picture = None  # the picked picture, kept to plan a fill at any size
+        self.image_fill = tk.BooleanVar(value=False)  # Image mode: fill the inside too
+        self._fill_cache = (None, None)  # (size, fill stroke at the origin)
+        self._replay_job = None  # pending step of an opened sketch being drawn
         self._preview_job = None  # pending debounced update_preview
         self._packed_mode = None  # mode whose panel is packed
         self._refresh_key = None  # inputs refresh() last applied
@@ -1322,13 +1331,22 @@ class StitchPanel:
             wraplength=430,
             text=(
                 'Pick a PNG or JPG of one dark shape on a light background, or a transparent PNG. '
-                'Its outline is stitched (not filled); Size is its larger side.'
+                'Its outline is stitched, plus rows filling the inside with Fill inside (holes '
+                'stay empty). Size is its larger side.'
             ),
         ).pack(anchor='w')
         row = ttk.Frame(image, style='Body.TFrame')
         row.pack(fill='x', pady=(6, 0))
         self.image_btn = ttk.Button(row, text='Choose image…', command=self.choose_image)
         self.image_btn.pack(side='left')
+        self.fill_box = ttk.Checkbutton(
+            row,
+            text='Fill inside',
+            variable=self.image_fill,
+            style='Small.TCheckbutton',
+            command=self._schedule_preview,
+        )
+        self.fill_box.pack(side='left', padx=(10, 0))
         ttk.Label(row, textvariable=self.image_name, style='Muted.TLabel').pack(
             side='left', padx=(10, 0)
         )
@@ -1378,8 +1396,12 @@ class StitchPanel:
                 'close into a loop. Drawing again starts over.'
             ),
         ).pack(anchor='w')
-        self.clear_sketch_btn = ttk.Button(mouse, text='Clear sketch', command=self.clear_sketch)
-        self.clear_sketch_btn.pack(anchor='w', pady=(6, 0))
+        row = ttk.Frame(mouse, style='Body.TFrame')
+        row.pack(fill='x', pady=(6, 0))
+        self.clear_sketch_btn = ttk.Button(row, text='Clear sketch', command=self.clear_sketch)
+        self.clear_sketch_btn.pack(side='left')
+        self.open_sketch_btn = ttk.Button(row, text='Open sketch…', command=self.open_sketch)
+        self.open_sketch_btn.pack(side='left', padx=(8, 0))
 
         # Load sits at the bottom of the card, right above Stitch
         self.load_btn = ttk.Button(body, text='4  Load pattern', command=self.load_pattern)
@@ -1505,13 +1527,16 @@ class StitchPanel:
                 note = 'Enter numbers: size > 0 mm, rotation in degrees, center in mm.'
             else:
                 # the same steps pattern_node takes with a mouse sketch
+                closed = not self.image_fill.get()
                 stitches = resample(
-                    simplify(as_stroke(points), NODE_SIMPLIFY, closed=True),
+                    simplify(as_stroke(points), NODE_SIMPLIFY, closed=closed),
                     STITCH_LENGTH,
                     corner_angle_deg=CORNER_ANGLE_DEG,
-                    closed=True,
+                    closed=closed,
                 )
-                self.view.preview = np.vstack((stitches, stitches[:1]))
+                if closed:
+                    stitches = np.vstack((stitches, stitches[:1]))
+                self.view.preview = stitches
                 note = self._fit_note(self.view.preview)
         elif mode == 'mouse':
             if len(self.view.sketch) >= 2:
@@ -1546,12 +1571,15 @@ class StitchPanel:
         if not path:
             return
         picture = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        self._fill_cache = (None, None)
         try:
             if picture is None:
                 raise ValueError('could not read it as an image')
             self.image_outline, _ = contour_from_image(picture, 1.0)
+            self.image_picture = picture
         except ValueError as error:
             self.image_outline = None
+            self.image_picture = None
             self.image_name.set('No image chosen.')
             self.status_bad = True
             self.status.set(f'{os.path.basename(path)}: {error}')
@@ -1564,14 +1592,27 @@ class StitchPanel:
 
     def image_points(self):
         """
-        Place the traced outline with the size, rotation and center fields.
+        Place the traced outline (or outline and fill) with the size, rotation and center fields.
 
-        :return: (N, 2) closed outline in m (last point = first), or None if not ready
+        :return: (N, 2) points in m, or None if not ready: a closed outline (last point =
+            first), or with Fill inside one open stroke
         """
         values = self.shape_values()
         if self.image_outline is None or values is None:
             return None
         size, rot, cx, cy = values
+        if self.image_fill.get():
+            # planning a fill takes ~0.1 s, and refresh() asks every poll: plan once per size
+            if self._fill_cache[0] != size:
+                try:
+                    stroke, _ = fill_from_image(self.image_picture, size, FILL_SPACING)
+                except ValueError:
+                    stroke = None
+                self._fill_cache = (size, stroke)
+            stroke = self._fill_cache[1]
+            if stroke is None:
+                return None
+            return place(stroke, center=(cx, cy), rotation_deg=rot)
         points = place(self.image_outline * size, center=(cx, cy), rotation_deg=rot)
         points = simplify(as_stroke(points), IMAGE_SIMPLIFY, closed=True)
         # end on the start: pattern_node sees a loop when the sketch's ends meet
@@ -1581,8 +1622,62 @@ class StitchPanel:
         """Update the note and buttons when a mouse sketch ends."""
         self.update_preview()
 
+    def open_sketch(self):
+        """
+        Replay a sketch saved as a CSV file onto the fabric view, as if drawn by hand.
+
+        The file has one point per line, x_mm,y_mm in the platform frame; lines that are not
+        two numbers (a header) are skipped. The sketch is then loaded like a mouse sketch.
+        """
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title='Open a sketch (x_mm,y_mm per line)',
+            filetypes=[('Sketch', '*.csv *.txt'), ('All files', '*')],
+        )
+        if not path:
+            return
+        points = []
+        try:
+            with open(path) as sketch_file:
+                for line in sketch_file:
+                    parts = line.replace(';', ',').split(',')
+                    try:
+                        points.append((float(parts[0]) / 1000, float(parts[1]) / 1000))
+                    except (ValueError, IndexError):
+                        continue
+        except (OSError, ValueError) as error:  # unreadable, or not text (a picture)
+            points = []
+            self.status.set(f'{os.path.basename(path)}: not a sketch file ({error})')
+        if len(points) < 2:
+            self.status_bad = True
+            if not self.status.get().startswith(os.path.basename(path)):
+                self.status.set(f'{os.path.basename(path)}: no x_mm,y_mm points in it')
+            self._refresh_key = None
+            self.refresh()
+            return
+        self.status_bad = False
+        self.status.set(f'Drawing {os.path.basename(path)} ({len(points)} points)…')
+        self._replay(points, 0, os.path.basename(path))
+
+    def _replay(self, points, shown, name):
+        """Show the next few points of an opened sketch, then come back for more."""
+        ticks = max(1, int(REPLAY_SECONDS * 1000 / 30))
+        step = max(1, int(np.ceil(len(points) / ticks)))
+        shown = min(len(points), shown + step)
+        self.view.sketch = list(points[:shown])
+        self.view.redraw()
+        if shown < len(points):
+            self._replay_job = self.root.after(30, self._replay, points, shown, name)
+        else:
+            self._replay_job = None
+            self.status.set(f'Sketched {name}: check the preview, then Load.')
+            self.sketch_done()
+
     def clear_sketch(self):
         """Forget the mouse sketch."""
+        if self._replay_job is not None:
+            self.root.after_cancel(self._replay_job)
+            self._replay_job = None
         self.view.sketch = []
         self.update_preview()
 
@@ -1696,13 +1791,14 @@ class StitchPanel:
             if points is None:
                 return
             name = 'image'
-            # pattern_node stitches it the same way as a mouse sketch: one ordered loop
+            # pattern_node stitches it the same way as a mouse sketch: one ordered stroke
             params = {
                 'pattern': 'mouse',
                 'mouse_x': [float(v) for v in points[:, 0]],
                 'mouse_y': [float(v) for v in points[:, 1]],
             }
-            message = f'Loading the outline of {self.image_name.get()}…'
+            what = 'filled' if self.image_fill.get() else 'outline of'
+            message = f'Loading the {what} {self.image_name.get()}…'
         else:
             if len(self.view.sketch) < 2:
                 return
@@ -1819,7 +1915,8 @@ class StitchPanel:
         for widget in (
             self.mode_btns
             + self.shape_entries
-            + [self.clear_sketch_btn, self.shape_mb, self.image_btn]
+            + [self.clear_sketch_btn, self.shape_mb, self.image_btn, self.fill_box]
+            + [self.open_sketch_btn]
         ):
             enable(widget, idle)
         enable(self.stitch_btn, stitch_up and idle and self.calibrated and bool(self.loaded))
