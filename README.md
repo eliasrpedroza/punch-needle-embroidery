@@ -6,11 +6,20 @@ ME450 Final Project — Group 4 (Dream Team).
 Phillip Crumm, Shengyang (Simon) Wang, Oliver Sterling-Angus, Elias Pedroza
 
 ## Demo Video
-### Video #1
-https://github.com/user-attachments/assets/79a8d280-a0fd-4b86-be24-d2e990b18472
+### Calibration
+https://github.com/user-attachments/assets/87d48d24-23ff-41a3-a403-7aa3ac0fb60a
 
-### Video #2
-https://github.com/user-attachments/assets/65397291-21bd-4605-90c3-87f7aa6fb1d0
+### Mode 1: Default Patterns
+https://github.com/user-attachments/assets/94f7cf1a-d98e-415a-933b-d339bf116d3b
+
+### Mode 2: Upload an Image
+https://github.com/user-attachments/assets/6dd86b9d-5ed6-41b9-996d-41afe488f8c7
+
+### Mode 3: Mouse Sketching
+https://github.com/user-attachments/assets/ccbc478b-7533-4abe-92d1-024d58dc3162
+
+### Mode 4: Traced Drawing
+https://github.com/user-attachments/assets/3a55cc56-f85f-4926-9063-847b955d0943
 
 ## Overview
 An autonomous punch-needle embroidery system for the UR7e robot arm. The system localizes a
