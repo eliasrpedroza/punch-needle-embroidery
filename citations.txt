@@ -11,6 +11,7 @@ Elias Pedroza
     d. Created test/test_pattern_node.py (reviewed and integrated by me)
     e. GUI integration in pattern_node.py
     f. Assisted with image mode in contour_from_image function in pattern.py
+    g. Assisted with image fill mode (fill_from_image in pattern.py) and Open-sketch replay in gui.py.
 
 [3] Weisstein, Eric W. "Heart Curve." From MathWorld--A Wolfram Resource.
     https://mathworld.wolfram.com/HeartCurve.html
