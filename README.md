@@ -9,7 +9,7 @@ Phillip Crumm, Shengyang (Simon) Wang, Oliver Sterling-Angus, Elias Pedroza
 ### Calibration
 https://github.com/user-attachments/assets/87d48d24-23ff-41a3-a403-7aa3ac0fb60a
 
-### Mode 1: Default Patterns
+### Mode 1: Default Patterns/Shapes
 https://github.com/user-attachments/assets/94f7cf1a-d98e-415a-933b-d339bf116d3b
 
 ### Mode 2: Upload an Image
